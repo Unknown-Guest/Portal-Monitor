@@ -38,7 +38,7 @@ async function readings() {
   const last = frames[frames.length - 1];
   const mine = frames.map((f) => f.procs.find((p) => p.pid === process.pid)).filter(Boolean);
   const v = headline(last);
-  console.log(JSON.stringify({ admin: last.admin, driver: last.driver, processes: last.procs.length, apps: group(last.procs).length, sensors: last.sensors.length, values: v }));
+  console.log(JSON.stringify({ admin: last.admin, driver: last.driver, processes: last.procs.length, apps: group(last.procs).length, sensors: last.sensors, values: v }));
   assert.ok(last.admin, 'the service is not running as admin');
   assert.ok(last.procs.length > 20 && last.sys.ramTotal > 1e9);
   assert.ok(mine.length && mine.some((p) => p.mem > 1e6 && p.path.toLowerCase().endsWith('node.exe')), 'own process not read properly');
@@ -78,8 +78,9 @@ async function shortcut() {
 (async () => {
   if (process.argv[2] === 'on') { await taskmgr.set(exe, true); assert.ok(await taskmgr.status(exe)); return; }
   if (process.argv[2] === 'gone') { assert.equal(await debuggerValue(), '', 'uninstalling left Task Manager replaced'); return; }
-  await readings();
-  await startups();
-  await shortcut();
+  for (const part of [readings, startups, shortcut]) {
+    console.log(`checking ${part.name}`);
+    await part();
+  }
   console.log('windows checks passed');
 })().catch((e) => { console.error(e); process.exit(1); });

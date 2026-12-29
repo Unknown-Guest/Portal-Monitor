@@ -8,7 +8,7 @@ const quote = (s) => `'${String(s).replace(/['\u2018\u2019\u201a\u201b]/g, '$&$&
 
 const run = (script) => new Promise((resolve, reject) => {
   execFile(exe(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', encode(script)], { windowsHide: true, maxBuffer: 16 * 1024 * 1024, timeout: 120000 },
-    (err, out) => (err ? reject(new Error('Windows did not allow it')) : resolve(out)));
+    (err, out, errors) => (err ? reject(new Error('Windows did not allow it', { cause: `exit ${err.code}: ${String(errors).slice(-1500)}` })) : resolve(out)));
 });
 
 // Asks Windows for an admin prompt, then runs the script. Saying no is an error like any other.
