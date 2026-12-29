@@ -65,7 +65,7 @@ async function startups() {
 
 // Fetches and installs the real driver, as the Install button does (the build machine is already admin).
 async function driverInstall() {
-  await assert.rejects(ps.run(driver.script(driver.URL, '0'.repeat(64))), 'a file that does not match was run');
+  await assert.rejects(ps.run(driver.script(driver.URL, '0'.repeat(64))), (e) => /Not the expected file/.test(e.cause));
   await driver.install(ps.run);
   const there = await ps.run("Test-Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\PawnIO'");
   assert.equal(there.trim(), 'True', 'the driver is not there after installing');

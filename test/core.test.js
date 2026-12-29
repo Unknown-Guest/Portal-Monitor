@@ -40,7 +40,7 @@ test('speeds, power, video memory and 1% low are picked out', () => {
 
 test('the driver installer only runs the exact file expected', () => {
   const s = require('../src/core/driver').script();
-  assert.ok(s.indexOf('Get-FileHash') < s.indexOf('Start-Process') && s.includes('1F519A22E47187F70A1379A48CA604981C4FCF694F4E65B734AAA74A9FBA3032'));
+  assert.ok(s.indexOf('ComputeHash') < s.indexOf('Start-Process') && s.includes('1F519A22E47187F70A1379A48CA604981C4FCF694F4E65B734AAA74A9FBA3032'));
 });
 
 test('history records, pauses, keeps spikes and forgets old hours', () => {

@@ -17,7 +17,9 @@ New-Item -ItemType Directory -Path $folder | Out-Null
 try {
   $file = Join-Path $folder 'PawnIO_setup.exe'
   Invoke-WebRequest -Uri ${quote(url)} -OutFile $file -UseBasicParsing
-  if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne ${quote(sha256)}) { throw 'Not the expected file' }
+  # Asked of .NET directly: the Get-FileHash command is missing from some PowerShell setups.
+  $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($file))) -replace '-'
+  if ($hash -ne ${quote(sha256)}) { throw 'Not the expected file' }
   $p = Start-Process -FilePath $file -ArgumentList '-install','-silent' -Wait -PassThru
   if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { throw "Installer ended with $($p.ExitCode)" }
   # So the sensor service looks for the driver again.
