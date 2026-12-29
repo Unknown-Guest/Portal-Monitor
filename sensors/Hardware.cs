@@ -56,7 +56,8 @@ namespace PortalMonitor
             foreach (var sensor in hardware.Sensors)
             {
                 var kind = sensor.SensorType == SensorType.Temperature ? "temp" : sensor.SensorType == SensorType.Fan ? "fan" : null;
-                if (kind == null || sensor.Value == null) continue;
+                // A temperature of nothing at all means the sensor cannot be read, usually for want of the driver.
+                if (kind == null || sensor.Value == null || (kind == "temp" && sensor.Value <= 0)) continue;
                 // Some drives report their limits as if they were temperatures.
                 if (sensor.Name.IndexOf("Limit", StringComparison.OrdinalIgnoreCase) >= 0 || sensor.Name.IndexOf("Warning", StringComparison.OrdinalIgnoreCase) >= 0
                     || sensor.Name.IndexOf("Critical", StringComparison.OrdinalIgnoreCase) >= 0 || sensor.Name.IndexOf("Distance", StringComparison.OrdinalIgnoreCase) >= 0) continue;

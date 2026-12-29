@@ -33,8 +33,9 @@
   ${ifNot} ${isUpdated}
     nsExec::Exec '"$SYSDIR\sc.exe" delete PortalMonitorSensors'
     Pop $0
-    ; Ctrl+Shift+Esc goes back to Task Manager, or to whatever had it before.
-    nsExec::Exec '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\restore-taskmgr.ps1"'
+    ; Ctrl+Shift+Esc goes back to Task Manager, or to whatever had it before. The app does it itself:
+    ; this uninstaller is 32-bit and would look in the wrong part of the registry.
+    nsExec::Exec '"$INSTDIR\Portal Monitor.exe" --restore-taskmgr'
     Pop $0
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "app.portal.monitor"
   ${endIf}

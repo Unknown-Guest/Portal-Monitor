@@ -22,7 +22,10 @@ const show = () => { if (!win || win.isDestroyed()) return; win.show(); win.rest
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'appicon', privileges: { standard: true, secure: true } }]);
 
-if (process.argv.includes('--self-check')) {
+if (process.argv.includes('--restore-taskmgr')) {
+  // Run by the uninstaller, which already has admin: puts Ctrl+Shift+Esc back before the app is removed.
+  taskmgr.set(app.getPath('exe'), false, ps.run).then(() => app.exit(0), () => app.exit(1));
+} else if (process.argv.includes('--self-check')) {
   // Used by the build to prove the installed helper can read this PC.
   app.whenReady().then(() => {
     const got = source({ helper: helperPath(), onFrame: (f) => { got.stop(); app.exit(f.procs.length > 5 && f.sys.ramTotal > 0 ? 0 : 3); } });

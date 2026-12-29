@@ -6,7 +6,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test test/core.test.js",
-    "dist": "node scripts/restore.js && electron-builder --win nsis"
+    "dist": "electron-builder --win nsis"
   },
   "author": "Portal",
   "license": "UNLICENSED",
@@ -29,10 +29,6 @@
       {
         "from": "THIRD-PARTY.txt",
         "to": "THIRD-PARTY.txt"
-      },
-      {
-        "from": "restore-taskmgr.ps1",
-        "to": "restore-taskmgr.ps1"
       }
     ],
     "asarUnpack": [
