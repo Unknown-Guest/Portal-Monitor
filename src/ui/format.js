@@ -6,4 +6,7 @@ const bytes = (n) => {
   if (n >= 1024 ** 2) return `${(n / 1024 ** 2).toFixed(n >= 100 * 1024 ** 2 ? 0 : 1)} MB`;
   return `${Math.round(n / 1024)} KB`;
 };
+const ghz = (mhz) => (mhz === null || mhz === undefined ? '\u2014' : `${(mhz / 1000).toFixed(2)} GHz`);
+const megahertz = (mhz) => (mhz === null || mhz === undefined ? '\u2014' : `${Math.round(mhz)} MHz`);
+const watts = (n) => (n === null || n === undefined ? '\u2014' : `${Math.round(n)} W`);
 const speed = (n) => (n === null || n === undefined ? '\u2014' : `${bytes(n)}/s`);

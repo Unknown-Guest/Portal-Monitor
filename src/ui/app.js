@@ -94,14 +94,15 @@ function startup() {
 function card(title, figure, detail, values, top) {
   return el('div', { className: 'card' }, el('h2', {}, title), el('strong', {}, figure), el('span', { className: 'detail' }, detail), graph(values, top));
 }
+const line = (...parts) => parts.filter(Boolean).join(' \u00b7 ');
 function monitorPage() {
   const v = state.values, s = state.sys;
   if (!v) return [el('div', { className: 'empty' }, 'Reading')];
   const past = (key) => [...Array(120 - live.length).fill(null), ...live.map((x) => x[key])];
   const cards = [
-    card('CPU', percent(v.cpu), v.cpuTemp ? temp(v.cpuTemp) : '', past('cpu'), 100),
+    card('CPU', percent(v.cpu), line(v.cpuTemp && temp(v.cpuTemp), v.cpuMhz && ghz(v.cpuMhz), v.cpuPower && watts(v.cpuPower)), past('cpu'), 100),
     card('RAM', percent(v.ram), `${bytes(s.ramUsed)} / ${bytes(s.ramTotal)}`, past('ram'), 100),
-    card('GPU', percent(v.gpu), v.gpuTemp ? temp(v.gpuTemp) : '', past('gpu'), 100),
+    card('GPU', percent(v.gpu), line(v.gpuTemp && temp(v.gpuTemp), v.gpuClock && megahertz(v.gpuClock), v.gpuPower && watts(v.gpuPower)), past('gpu'), 100),
     card('Disk', percent(v.disk), `R ${speed(s.diskRead)} \u00b7 W ${speed(s.diskWrite)}`, past('disk'), 100),
     card('Download', speed(v.down), '', past('down'), ceiling(past('down'), 102400)),
     card('Upload', speed(v.up), '', past('up'), ceiling(past('up'), 102400)),
@@ -109,8 +110,9 @@ function monitorPage() {
   for (const [key, title] of [['cpuTemp', 'CPU temp'], ['gpuTemp', 'GPU temp'], ['driveTemp', 'Drive temp']]) {
     if (v[key] !== null) cards.push(card(title, temp(v[key]), '', past(key), 110));
   }
-  if (v.fps !== null) cards.push(card('FPS', String(Math.round(v.fps)), '', past('fps'), ceiling(past('fps'), 60)));
-  const readings = state.sensors.map((x) => el('div', { className: 'item' }, el('span', { className: 'grow' }, x.name, el('small', {}, x.device)),
+  if (v.vram !== null) cards.push(card('VRAM', bytes(v.vram), '', past('vram'), ceiling(past('vram'), 1024 ** 3)));
+  if (v.fps !== null) cards.push(card('FPS', String(Math.round(v.fps)), v.low ? `1% low ${Math.round(v.low)}` : '', past('fps'), ceiling(past('fps'), 60)));
+  const readings = state.sensors.filter((x) => x.kind === 'temp' || x.kind === 'fan').map((x) => el('div', { className: 'item' }, el('span', { className: 'grow' }, x.name, el('small', {}, x.device)),
     el('b', {}, x.kind === 'fan' ? `${Math.round(x.value)} RPM` : temp(x.value))));
   return [el('div', { className: 'cards' }, cards), readings.length ? el('div', { className: 'card' }, el('h2', {}, 'Temperatures and fans'), el('div', {}, readings)) : null];
 }
@@ -119,7 +121,9 @@ function monitorPage() {
 let range = 60, data = null, chosen = null, detail = null;
 const TRACKS = [['CPU', 'cpu', 100, percent], ['RAM', 'ram', 100, percent], ['GPU', 'gpu', 100, percent], ['Disk', 'disk', 100, percent],
   ['Download', 'down', 0, speed], ['Upload', 'up', 0, speed], ['CPU temp', 'cpuTemp', 110, (v) => temp(v)], ['GPU temp', 'gpuTemp', 110, (v) => temp(v)],
-  ['Drive temp', 'driveTemp', 110, (v) => temp(v)], ['FPS', 'fps', 0, (v) => (v === null ? '\u2014' : String(Math.round(v)))]];
+  ['Drive temp', 'driveTemp', 110, (v) => temp(v)], ['FPS', 'fps', 0, (v) => frames(v)], ['1% low', 'low', 0, (v) => frames(v)],
+  ['CPU speed', 'cpuMhz', 0, ghz], ['CPU power', 'cpuPower', 0, watts], ['GPU speed', 'gpuClock', 0, megahertz], ['GPU power', 'gpuPower', 0, watts], ['VRAM', 'vram', 0, bytes]];
+const frames = (v) => (v === null ? '\u2014' : String(Math.round(v)));
 async function loadHistory() {
   const to = Date.now() + 1000;
   data = await act('history', to - range * 60000, to);
@@ -183,6 +187,17 @@ function number(label, value, onchange) {
   input.setAttribute('aria-label', label);
   return setting(label, input);
 }
+let installing = false;
+function installButton() {
+  const b = button(installing ? 'Installing' : 'Install', async () => {
+    installing = true; render();
+    await act('installDriver');
+    installing = false; render();
+  }, 'small');
+  b.disabled = installing;
+  b.id = 'install-driver';
+  return b;
+}
 function settings() {
   const s = state.settings, o = s.overlay, overlay = (change) => save({ overlay: change });
   const group = (title, ...kids) => el('div', { className: 'card' }, el('h2', {}, title), el('div', {}, kids));
@@ -200,6 +215,8 @@ function settings() {
       flip('Overlay (Ctrl+Shift+O)', o.on, (v) => overlay({ on: v })),
       flip('FPS', o.fps, (v) => overlay({ fps: v })), flip('CPU', o.cpu, (v) => overlay({ cpu: v })), flip('GPU', o.gpu, (v) => overlay({ gpu: v })),
       flip('RAM', o.ram, (v) => overlay({ ram: v })), flip('Storage', o.storage, (v) => overlay({ storage: v })),
+      flip('1% low FPS', o.low, (v) => overlay({ low: v })), flip('Clock speeds', o.clocks, (v) => overlay({ clocks: v })),
+      flip('Power', o.power, (v) => overlay({ power: v })), flip('VRAM', o.vram, (v) => overlay({ vram: v })),
       select('Storage shows', [['temp', 'Temperature'], ['usage', 'Usage']], o.storageShows, (v) => overlay({ storageShows: v })),
       select('Position', [['top-left', 'Top left'], ['top-right', 'Top right'], ['bottom-left', 'Bottom left'], ['bottom-right', 'Bottom right']], o.corner, (v) => overlay({ corner: v })),
       select('Opacity', [30, 50, 70, 85, 100].map((n) => [n, `${n}%`]), o.opacity, (v) => overlay({ opacity: Number(v) }))),
@@ -212,7 +229,7 @@ function settings() {
       setting('CPU', el('b', { id: 'own-cpu' }, state.own ? `${state.own.cpu.toFixed(1)}%` : '\u2014')),
       setting('RAM', el('b', { id: 'own-mem' }, state.own ? bytes(state.own.mem) : '\u2014')),
       setting('Sensors', el('b', {}, state.admin ? 'Full' : 'Limited')),
-      setting('PawnIO driver', state.driver ? el('b', {}, 'Installed') : button('Get', () => act('getDriver'), 'small')),
+      setting('PawnIO driver', state.driver ? el('b', {}, 'Installed') : installButton()),
       setting(`Version ${info?.version || ''}`, info?.ready ? button('Restart to update', () => act('install'), 'small primary') : button('Check', async () => { await act('checkUpdates'); setTimeout(loadInfo, 3000); }, 'small')),
       info?.status ? setting('Update', el('b', {}, info.status)) : null))];
 }
@@ -253,6 +270,8 @@ function paint() {
   $('#warnings')?.replaceWith(banner());
   if (tab === 'processes') { if (!held) $('#live')?.replaceChildren(...rows()); }
   else if (tab === 'monitor') render();
+  // Redrawn once when the driver turns up, which can be some seconds after installing it.
+  else if (tab === 'settings' && !!$('#install-driver') && state.driver) render();
   else if (tab === 'settings' && state.own && $('#own-cpu')) { $('#own-cpu').textContent = `${state.own.cpu.toFixed(1)}%`; $('#own-mem').textContent = bytes(state.own.mem); }
 }
 document.addEventListener('pointerdown', () => { held = true; });

@@ -21,6 +21,7 @@ namespace PortalMonitor
         readonly Traces traces;
         readonly Stopwatch watch = Stopwatch.StartNew();
         double last;
+        readonly double baseMhz = BaseMhz();
         long idle, kernel, user, netIn = -1, netOut;
         IntPtr buffer = Marshal.AllocHGlobal(1 << 20);
         int size = 1 << 20, tick;
@@ -32,8 +33,15 @@ namespace PortalMonitor
             counters.Add("read", @"\PhysicalDisk(_Total)\Disk Read Bytes/sec");
             counters.Add("write", @"\PhysicalDisk(_Total)\Disk Write Bytes/sec");
             counters.Add("gpu", @"\GPU Engine(*)\Utilization Percentage");
+            counters.Add("speed", @"\Processor Information(_Total)\% Processor Performance");
             counters.Collect();
             Native.GetSystemTimes(out idle, out kernel, out user);
+        }
+
+        static double BaseMhz()
+        {
+            using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0"))
+                return key?.GetValue("~MHz") is int mhz ? mhz : 0;
         }
 
         public string Read()
@@ -99,6 +107,8 @@ namespace PortalMonitor
 
             b.Append(",\"sys\":{\"cpu\":"); Json.Number(b, Math.Max(0, Math.Min(100, cpu)));
             b.Append(",\"ramUsed\":").Append(memory.Total - memory.Available).Append(",\"ramTotal\":").Append(memory.Total);
+            var performance = counters.Read("speed", true).Select(x => x.Value).FirstOrDefault();
+            b.Append(",\"cpuMhz\":"); Json.Number(b, performance > 0 && baseMhz > 0 ? baseMhz * performance / 100 : (double?)null);
             b.Append(",\"gpu\":"); Json.Number(b, gpu);
             b.Append(",\"disk\":"); Json.Number(b, disks.Count == 0 ? (double?)null : disks.Max());
             b.Append(",\"diskRead\":"); Json.Number(b, counters.Read("read").Select(x => x.Value).FirstOrDefault());
@@ -118,6 +128,18 @@ namespace PortalMonitor
                     comma = true;
                     b.Append('"').Append(f.Key).Append("\":");
                     Json.Number(b, f.Value / seconds);
+                }
+            }
+            b.Append("},\"fpsLow\":{");
+            if (traces != null)
+            {
+                var comma = false;
+                foreach (var f in traces.Lows())
+                {
+                    if (comma) b.Append(',');
+                    comma = true;
+                    b.Append('"').Append(f.Key).Append("\":");
+                    Json.Number(b, f.Value);
                 }
             }
             b.Append("}}");

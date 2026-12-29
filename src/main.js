@@ -10,6 +10,7 @@ const { source } = require('./core/source');
 const { updater } = require('./core/updater');
 const startup = require('./core/startup');
 const taskmgr = require('./core/taskmgr');
+const driver = require('./core/driver');
 const ps = require('./core/powershell');
 
 const { app, BrowserWindow, ipcMain, Menu, Tray, shell, protocol, screen, globalShortcut } = electron;
@@ -17,6 +18,8 @@ const hidden = process.argv.includes('--hidden');
 const loginItem = { args: ['--hidden'] };
 const page = (name) => path.join(__dirname, 'ui', name);
 const HOTKEYS = { overlay: 'Control+Shift+O', mark: 'Control+Shift+L' };
+// Room for every overlay line; the rest of the window is clear and lets clicks through.
+const OVERLAY = [340, 230];
 let win, tray, quitting = false;
 const show = () => { if (!win || win.isDestroyed()) return; win.show(); win.restore(); win.focus(); };
 
@@ -96,10 +99,10 @@ function start() {
     const o = settings.data.overlay;
     if (!o.on) { overlay?.destroy(); overlay = null; return; }
     if (!overlay || overlay.isDestroyed()) {
-      overlay = float('overlay.html', { width: 220, height: 180 });
+      overlay = float('overlay.html', { width: OVERLAY[0], height: OVERLAY[1] });
       overlay.setIgnoreMouseEvents(true);
-      overlay.webContents.once('did-finish-load', () => { place(overlay, settings.data.overlay.corner, 220, 180); send(overlay, 'show', overlayData()); overlay.showInactive(); });
-    } else { place(overlay, o.corner, 220, 180); send(overlay, 'show', overlayData()); }
+      overlay.webContents.once('did-finish-load', () => { place(overlay, settings.data.overlay.corner, ...OVERLAY); send(overlay, 'show', overlayData()); overlay.showInactive(); });
+    } else { place(overlay, o.corner, ...OVERLAY); send(overlay, 'show', overlayData()); }
   };
   const warnBox = (list) => {
     const data = { warnings: list, fahrenheit: settings.data.fahrenheit };
@@ -198,7 +201,11 @@ function start() {
       if (!app.isPackaged) throw new Error('Installed app only');
       await taskmgr.set(exe, !!on);
     },
-    getDriver: () => shell.openExternal('https://pawnio.eu/'),
+    installDriver: async () => {
+      if (test) { test.driver = true; return; }
+      if (!app.isPackaged) throw new Error('Installed app only');
+      await driver.install(ps.elevated);
+    },
     checkUpdates: () => updates.check(),
     install: () => { quitting = true; require('electron-updater').autoUpdater.quitAndInstall(true, true); },
   };

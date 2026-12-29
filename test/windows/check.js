@@ -8,6 +8,7 @@ const assert = require('assert');
 const ps = require('../../src/core/powershell');
 const startup = require('../../src/core/startup');
 const taskmgr = require('../../src/core/taskmgr');
+const driver = require('../../src/core/driver');
 const { group, headline } = require('../../src/core/apps');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -39,6 +40,7 @@ async function readings() {
   const mine = frames.map((f) => f.procs.find((p) => p.pid === process.pid)).filter(Boolean);
   const v = headline(last);
   console.log(JSON.stringify({ admin: last.admin, driver: last.driver, processes: last.procs.length, apps: group(last.procs).length, sensors: last.sensors, values: v }));
+  assert.ok(last.sys.cpuMhz > 500, 'no processor speed');
   assert.ok(last.admin, 'the service is not running as admin');
   assert.ok(last.procs.length > 20 && last.sys.ramTotal > 1e9);
   assert.ok(mine.length && mine.some((p) => p.mem > 1e6 && p.path.toLowerCase().endsWith('node.exe')), 'own process not read properly');
@@ -61,6 +63,16 @@ async function startups() {
   await ps.run(`Remove-ItemProperty -LiteralPath ${ps.quote(run)} -Name "Monitor O'Check"`);
 }
 
+// Fetches and installs the real driver, as the Install button does (the build machine is already admin).
+async function driverInstall() {
+  await assert.rejects(ps.run(driver.script(driver.URL, '0'.repeat(64))), 'a file that does not match was run');
+  await driver.install(ps.run);
+  const there = await ps.run("Test-Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\PawnIO'");
+  assert.equal(there.trim(), 'True', 'the driver is not there after installing');
+  await sleep(5000);
+  assert.equal((await ps.run('(Get-Service PortalMonitorSensors).Status')).trim(), 'Running');
+}
+
 async function shortcut() {
   assert.equal(await debuggerValue(), '');
   await taskmgr.set(exe, true);
@@ -78,7 +90,7 @@ async function shortcut() {
 (async () => {
   if (process.argv[2] === 'on') { await taskmgr.set(exe, true); assert.ok(await taskmgr.status(exe)); return; }
   if (process.argv[2] === 'gone') { assert.equal(await debuggerValue(), '', 'uninstalling left Task Manager replaced'); return; }
-  for (const part of [readings, startups, shortcut]) {
+  for (const part of [readings, startups, driverInstall, readings, shortcut]) {
     console.log(`checking ${part.name}`);
     await part();
   }

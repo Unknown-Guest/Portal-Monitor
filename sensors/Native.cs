@@ -41,17 +41,19 @@ namespace PortalMonitor
             public void Add(string key, string path) { if (PdhAddEnglishCounter(query, path, IntPtr.Zero, out var c) == 0) counters[key] = c; }
             public void Collect() { PdhCollectQueryData(query); }
 
-            public List<KeyValuePair<string, double>> Read(string key)
+            public List<KeyValuePair<string, double>> Read(string key, bool over100 = false)
             {
                 var result = new List<KeyValuePair<string, double>>();
                 if (!counters.TryGetValue(key, out var counter)) return result;
                 int size = 0;
-                PdhGetFormattedCounterArray(counter, 0x200, ref size, out _, IntPtr.Zero);
+                // Percentages are cut off at 100 unless asked otherwise; a boosting processor goes past it.
+                uint format = over100 ? 0x8200u : 0x200u;
+                PdhGetFormattedCounterArray(counter, format, ref size, out _, IntPtr.Zero);
                 if (size <= 0) return result;
                 var buffer = Marshal.AllocHGlobal(size);
                 try
                 {
-                    if (PdhGetFormattedCounterArray(counter, 0x200, ref size, out var count, buffer) != 0) return result;
+                    if (PdhGetFormattedCounterArray(counter, format, ref size, out var count, buffer) != 0) return result;
                     // Each entry: name pointer, status (padded to 8), value.
                     for (int i = 0; i < count; i++)
                     {

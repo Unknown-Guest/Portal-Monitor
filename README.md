@@ -11,13 +11,15 @@ and temperatures, and look back at what happened when it lagged.
 - A service, **Portal Monitor Sensors**, which only reads: usage, temperatures, fan speeds, and Windows'
   own event traces for disk, network and frames per second. It accepts no commands.
 
-CPU temperature and motherboard fan speeds also need the [PawnIO](https://pawnio.eu) driver, which Portal
-Monitor does not include or install.
+CPU temperature, CPU power and motherboard fan speeds also need the [PawnIO](https://pawnio.eu) driver,
+which Portal Monitor does not include. **Settings, PawnIO driver, Install** downloads its author's own signed
+installer from GitHub, checks it is exactly the expected file, and runs it. Uninstalling Portal Monitor leaves
+PawnIO in place; remove it from Windows' list of installed apps.
 
 The overlay is an ordinary window kept on top. Nothing is ever injected into or hooked into a game, so it
 does not show over exclusive fullscreen. Frames per second are counted for DirectX games only.
 
-History stays on the PC. The only downloads are app updates from this repository.
+History stays on the PC. The only downloads are app updates from this repository, and PawnIO if you ask for it.
 
 ## If Task Manager will not open
 

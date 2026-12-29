@@ -59,7 +59,9 @@ module.exports = async ({ app, win, api, history, test, overlay, alert }) => {
     await press('Settings');
     await until('settings', () => run('document.querySelectorAll(".columns .card").length === 5'));
     await shot('07-settings');
-    await api.settings({ overlay: { on: true }, warnUsage: 50, warnSeconds: 5, warnCpuTemp: 60 });
+    await press('Install');
+    await until('driver', () => run(`document.querySelector('#main').textContent.includes('Installed')`));
+    await api.settings({ overlay: { on: true, low: true, clocks: true, power: true, vram: true }, warnUsage: 50, warnSeconds: 5, warnCpuTemp: 60 });
     await until('overlay', () => overlay()?.isVisible());
     await shot('08-overlay', overlay());
     await until('warning', () => alert()?.isVisible(), 40000);

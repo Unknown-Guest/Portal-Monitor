@@ -31,6 +31,18 @@ test('headline temperatures prefer the whole chip, and frames come from the app 
   assert.deepEqual([v.cpuTemp, v.gpuTemp, v.driveTemp, v.ram, v.fps], [70, 60, null, 25, 144]);
 });
 
+test('speeds, power, video memory and 1% low are picked out', () => {
+  const s = (kind, name, value) => ({ group: 'gpu', kind, name, value });
+  const v = headline({ sys: { cpu: 5, ramUsed: 1, ramTotal: 4, cpuMhz: 4200 }, fps: { 7: 100 }, fpsLow: { 7: 60 },
+    sensors: [s('clock', 'GPU Memory', 9000), s('clock', 'GPU Core', 2500), s('power', 'GPU Package', 200), s('vram', 'D3D Dedicated Memory Used', 900), s('vram', 'GPU Memory Used', 1024)] }, 7);
+  assert.deepEqual([v.cpuMhz, v.cpuPower, v.gpuClock, v.gpuPower, v.vram, v.low], [4200, null, 2500, 200, 1024 ** 3, 60]);
+});
+
+test('the driver installer only runs the exact file expected', () => {
+  const s = require('../src/core/driver').script();
+  assert.ok(s.indexOf('Get-FileHash') < s.indexOf('Start-Process') && s.includes('1F519A22E47187F70A1379A48CA604981C4FCF694F4E65B734AAA74A9FBA3032'));
+});
+
 test('history records, pauses, keeps spikes and forgets old hours', () => {
   let now = 1000 * 3600000 + 1000;
   const h = new History(temp(), { hours: () => 24, now: () => now });

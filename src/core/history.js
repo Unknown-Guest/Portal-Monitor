@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const FIELDS = ['cpu', 'ram', 'gpu', 'disk', 'down', 'up', 'cpuTemp', 'gpuTemp', 'driveTemp', 'fps'];
+const FIELDS = ['cpu', 'ram', 'gpu', 'disk', 'down', 'up', 'cpuTemp', 'gpuTemp', 'driveTemp', 'fps', 'low', 'cpuMhz', 'cpuPower', 'gpuClock', 'gpuPower', 'vram'];
 const HOUR = 3600000, MINUTE = 60000;
 const hourName = (t) => `h-${Math.floor(t / HOUR)}.jsonl`;
 const dayName = (t) => `d-${Math.floor(t / (24 * HOUR))}.jsonl`;
@@ -21,8 +21,8 @@ function busiest(apps, each = 6) {
 const peak = (into, values) => values.forEach((v, i) => {
   if (v === null || v === undefined) return;
   // For frames a second the bad moment is the lowest, not the highest.
-  const worse = FIELDS[i] === 'fps' ? v < into[i] : v > into[i];
-  if (into[i] === null || worse) into[i] = v;
+  const worse = FIELDS[i] === 'fps' || FIELDS[i] === 'low' ? v < into[i] : v > into[i];
+  if (into[i] === null || into[i] === undefined || worse) into[i] = v;
 });
 
 const lines = (file) => {

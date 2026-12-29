@@ -42,9 +42,17 @@ function temperature(sensors, group, preferred) {
   return best ? best.value : max(all.map((s) => s.value));
 }
 
+// The highest reading of one kind, or of the sensor that stands for the whole chip.
+function reading(sensors, group, kind, preferred) {
+  const all = sensors.filter((s) => s.group === group && s.kind === kind && Number.isFinite(s.value));
+  const best = preferred ? all.filter((s) => preferred.test(s.name)) : [];
+  return max((best.length ? best : all).map((s) => s.value));
+}
+
 // The figures graphed, recorded, warned about and shown in the overlay.
 function headline(frame, foreground = 0) {
   const s = frame.sys, sensors = frame.sensors || [];
+  const vram = reading(sensors, 'gpu', 'vram', /^gpu memory used$/i);
   return {
     cpu: s.cpu, ram: s.ramTotal ? (100 * s.ramUsed) / s.ramTotal : null, gpu: s.gpu, disk: s.disk,
     down: s.netDown, up: s.netUp,
@@ -52,6 +60,12 @@ function headline(frame, foreground = 0) {
     gpuTemp: temperature(sensors, 'gpu', /^gpu core$/i),
     driveTemp: temperature(sensors, 'storage'),
     fps: foreground && frame.fps?.[foreground] ? frame.fps[foreground] : null,
+    low: foreground && frame.fps?.[foreground] ? frame.fpsLow?.[foreground] ?? null : null,
+    cpuMhz: s.cpuMhz ?? null,
+    cpuPower: reading(sensors, 'cpu', 'power', /package/i),
+    gpuClock: reading(sensors, 'gpu', 'clock', /^gpu core$/i),
+    gpuPower: reading(sensors, 'gpu', 'power', /package|^gpu power$/i),
+    vram: vram === null ? null : vram * 1024 * 1024,
   };
 }
 module.exports = { group, headline, critical, temperature, CRITICAL, IMPORTANT };
