@@ -1,0 +1,155 @@
+name: Build installer
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: npm test
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Every build gets a higher number than the last, which is how installed copies know to update.
+      - name: Number this build
+        id: version
+        shell: bash
+        run: |
+          version="$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')").$GITHUB_RUN_NUMBER"
+          npm version "$version" --no-git-tag-version
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Build the sensor helper
+        run: dotnet build sensors -c Release -o sensors/out
+      - name: Show which libraries were used
+        run: dotnet list sensors package --include-transitive
+      - name: Run the whole app over a made-up PC
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          PORTAL_MONITOR_FAKE="$(cygpath -m "$PWD")/test/fake.js" PORTAL_MONITOR_TEST=test/e2e/main.js PORTAL_MONITOR_DATA="$(cygpath -m "$RUNNER_TEMP")/data" npx electron .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots
+          if-no-files-found: ignore
+      - run: npm run dist -- --publish never
+      - name: Install it, then check the service, the settings and the app
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          Start-Process dist\PortalMonitorSetup.exe -ArgumentList '/S' -Wait
+          $dir = "$env:ProgramFiles\Portal Monitor"
+          $exe = "$dir\Portal Monitor.exe"
+          if (-not (Test-Path $exe)) { throw 'The installer did not install the app' }
+          Start-Sleep -Seconds 5
+          if ((Get-Service PortalMonitorSensors).Status -ne 'Running') { throw 'The sensor service is not running' }
+          node test/windows/check.js
+          if ($LASTEXITCODE -ne 0) { throw 'Windows checks failed' }
+          $check = Start-Process $exe -ArgumentList '--self-check' -Wait -PassThru
+          if ($check.ExitCode -ne 0) { throw "The installed app cannot read the PC (code $($check.ExitCode))" }
+          $app = Start-Process $exe -PassThru
+          Start-Sleep -Seconds 60
+          if ($app.HasExited) { throw "The app closed by itself (code $($app.ExitCode))" }
+          # What it costs to run, window open.
+          $ids = @(Get-Process 'Portal Monitor','PortalMonitorSensors')
+          $before = ($ids | Measure-Object CPU -Sum).Sum
+          Start-Sleep -Seconds 60
+          $ids = @(Get-Process 'Portal Monitor','PortalMonitorSensors')
+          $cpu = (($ids | Measure-Object CPU -Sum).Sum - $before) / 60 / [Environment]::ProcessorCount * 100
+          $private = (Get-CimInstance Win32_PerfRawData_PerfProc_Process | Where-Object { $_.IDProcess -in $ids.Id } | Measure-Object WorkingSetPrivate -Sum).Sum / 1MB
+          $history = (Get-ChildItem "$env:APPDATA\Portal Monitor\history" | Measure-Object Length -Sum).Sum / 1KB
+          Write-Host "COST cpu=$([math]::Round($cpu,2))% of $([Environment]::ProcessorCount) threads, ram=$([math]::Round($private))MB, history=$([math]::Round($history))KB after about 2 minutes"
+          Start-Process $exe -ArgumentList '--quit' -Wait
+          Start-Sleep -Seconds 5
+      - name: Uninstalling puts Windows back
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $dir = "$env:ProgramFiles\Portal Monitor"
+          node test/windows/check.js on
+          if ($LASTEXITCODE -ne 0) { throw 'Could not turn the setting on' }
+          Start-Process "$dir\Uninstall Portal Monitor.exe" -ArgumentList '/S','/allusers' -Wait
+          foreach ($i in 1..30) { Start-Sleep -Seconds 2; if (-not (Test-Path "$dir\Portal Monitor.exe")) { break } }
+          node test/windows/check.js gone
+          if ($LASTEXITCODE -ne 0) { throw 'Task Manager was not restored' }
+          if (Get-Service PortalMonitorSensors -ErrorAction SilentlyContinue) { throw 'The service was left behind' }
+      - name: Check an installed copy updates itself
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          node scripts/old-build.js
+          npx electron-builder --win nsis --publish never --config old-build.json
+          if ($LASTEXITCODE -ne 0) { throw 'Could not build the old copy' }
+          $server = Start-Process python -ArgumentList '-m','http.server','8123','--bind','127.0.0.1','--directory','dist' -PassThru
+          Start-Process dist-old\PortalMonitorSetup.exe -ArgumentList '/S' -Wait
+          $exe = "$env:ProgramFiles\Portal Monitor\Portal Monitor.exe"
+          $want = '${{ steps.version.outputs.version }}'
+          Start-Process $exe
+          Start-Sleep -Seconds 90
+          Start-Process $exe -ArgumentList '--quit'
+          foreach ($i in 1..36) {
+            Start-Sleep -Seconds 5
+            $have = (Get-Item $exe -ErrorAction SilentlyContinue).VersionInfo.ProductVersion
+            if ($have -like "$want*") { break }
+          }
+          Stop-Process $server
+          if ($have -notlike "$want*") { throw "Still on version $have, expected $want" }
+          Start-Sleep -Seconds 20
+          if ((Get-Service PortalMonitorSensors).Status -ne 'Running') { throw 'The service did not come back after updating' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PortalMonitorSetup
+          path: |
+            dist/PortalMonitorSetup.exe
+            dist/PortalMonitorSetup.exe.blockmap
+            dist/latest.yml
+          if-no-files-found: error
+
+  release:
+    needs: windows
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: PortalMonitorSetup
+      - name: Publish the installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v${{ needs.windows.outputs.version }}"
+          files="PortalMonitorSetup.exe PortalMonitorSetup.exe.blockmap latest.yml"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" $files --clobber
+          else
+            gh release create "$tag" $files --target "$GITHUB_SHA" --title "Portal Monitor ${tag#v}" --notes "Get Portal Monitor from Portal's Extensions tab."
+          fi

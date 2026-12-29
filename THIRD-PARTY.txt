@@ -1,0 +1,11 @@
+Portal Monitor includes these, each under its own licence.
+
+Electron (MIT) - https://github.com/electron/electron
+electron-updater (MIT) - https://github.com/electron-userland/electron-builder
+Koffi (MIT) - https://koffi.dev
+LibreHardwareMonitorLib (MPL-2.0) - https://github.com/LibreHardwareMonitor/LibreHardwareMonitor
+  The unmodified library is used. Its source is available at the address above.
+Microsoft.Diagnostics.Tracing.TraceEvent (MIT) - https://github.com/microsoft/perfview
+
+Libraries that LibreHardwareMonitorLib itself depends on are listed in its repository and packages.
+The PawnIO driver is not included. It is installed separately, if at all, from https://pawnio.eu.

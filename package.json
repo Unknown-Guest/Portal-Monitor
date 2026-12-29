@@ -1,0 +1,69 @@
+{
+  "name": "portal-monitor",
+  "version": "1.0.0",
+  "description": "Task manager and monitor for your Windows PC",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/core.test.js",
+    "dist": "node scripts/restore.js && electron-builder --win nsis"
+  },
+  "author": "Portal",
+  "license": "UNLICENSED",
+  "private": true,
+  "productName": "Portal Monitor",
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "koffi": "^3.6.0"
+  },
+  "build": {
+    "appId": "app.portal.monitor",
+    "files": [
+      "src/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "sensors/out",
+        "to": "sensors"
+      },
+      {
+        "from": "THIRD-PARTY.txt",
+        "to": "THIRD-PARTY.txt"
+      },
+      {
+        "from": "restore-taskmgr.ps1",
+        "to": "restore-taskmgr.ps1"
+      }
+    ],
+    "asarUnpack": [
+      "node_modules/koffi/**",
+      "node_modules/@koromix/**"
+    ],
+    "win": {
+      "signAndEditExecutable": false,
+      "icon": "build/icon.ico"
+    },
+    "afterPack": "scripts/after-pack.js",
+    "nsis": {
+      "artifactName": "PortalMonitorSetup.exe",
+      "oneClick": true,
+      "perMachine": true,
+      "runAfterFinish": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "Portal Monitor",
+      "deleteAppDataOnUninstall": false,
+      "include": "build/installer.nsh"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "Unknown-Guest",
+      "repo": "Portal-Monitor"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "rcedit": "^5.0.2"
+  }
+}

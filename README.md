@@ -1,0 +1,35 @@
+# Portal Monitor
+
+A task manager and monitor for your Windows PC. See what is running, end what is playing up, watch usage
+and temperatures, and look back at what happened when it lagged.
+
+**Download:** [PortalMonitorSetup.exe](https://github.com/Unknown-Guest/Portal-Monitor/releases/latest/download/PortalMonitorSetup.exe)
+
+## What it installs
+
+- The app, under Program Files.
+- A service, **Portal Monitor Sensors**, which only reads: usage, temperatures, fan speeds, and Windows'
+  own event traces for disk, network and frames per second. It accepts no commands.
+
+CPU temperature and motherboard fan speeds also need the [PawnIO](https://pawnio.eu) driver, which Portal
+Monitor does not include or install.
+
+The overlay is an ordinary window kept on top. Nothing is ever injected into or hooked into a game, so it
+does not show over exclusive fullscreen. Frames per second are counted for DirectX games only.
+
+History stays on the PC. The only downloads are app updates from this repository.
+
+## If Task Manager will not open
+
+This can only happen if "Open with Ctrl+Shift+Esc" was on and the app's folder was deleted by hand. Run
+this in PowerShell as administrator:
+
+    Remove-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\taskmgr.exe' -Name Debugger
+
+## Development
+
+    npm ci
+    npm test
+    npm start
+
+Every push to `main` is tested, built into an installer on Windows and published as a release.
