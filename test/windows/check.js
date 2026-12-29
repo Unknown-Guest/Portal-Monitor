@@ -52,6 +52,8 @@ async function readings() {
 
 async function startups() {
   const run = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+  // A fresh Windows account may not have the list yet.
+  await ps.run(`if (-not (Test-Path ${ps.quote(run)})) { New-Item -Path ${ps.quote(run)} -Force | Out-Null }\nexit 0`);
   await ps.run(`New-ItemProperty -LiteralPath ${ps.quote(run)} -Name "Monitor O'Check" -Value '"C:\\Windows\\notepad.exe"' -Force | Out-Null`);
   const find = async () => (await startup.list()).find((s) => s.name === "Monitor O'Check");
   let item = await find();
