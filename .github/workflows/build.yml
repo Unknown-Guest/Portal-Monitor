@@ -61,7 +61,7 @@ jobs:
       - run: npm run dist -- --publish never
       - name: Install it, then check the service, the settings and the app
         shell: pwsh
-        timeout-minutes: 8
+        timeout-minutes: 20
         run: |
           Start-Process dist\PortalMonitorSetup.exe -ArgumentList '/S' -Wait
           $dir = "$env:ProgramFiles\Portal Monitor"

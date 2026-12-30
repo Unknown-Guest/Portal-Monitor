@@ -149,7 +149,8 @@ function network(answer) {
   const up = adapters.filter((a) => a.up);
   if (!up.length) return result('none', 'No adapter is connected', 'Connect a cable or Wi-Fi and test again');
   const detail = up.map((a) => `${a.name} ${a.speed}`).join(' \u00b7 ');
-  if (answer.router === false) return result('fail', `${detail} \u00b7 router did not reply`, 'Restart the router, try another cable');
+  // Some routers never answer a ping, so silence alone proves nothing.
+  if (answer.router === false) return result('none', `${detail} \u00b7 router did not reply to a ping`, 'If the internet is down, restart the router and try another cable');
   return answer.router ? result('pass', `${detail} \u00b7 router replied`) : result('none', detail);
 }
 

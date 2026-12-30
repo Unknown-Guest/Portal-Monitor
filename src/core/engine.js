@@ -227,7 +227,7 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
   // The time still to come: what is left of this test, then a guess for each one waiting.
   function timeLeft(mode) {
     if (!run) return null;
-    const guess = (id) => (SECONDS[id] ? SECONDS[id][mode === 'full' ? 1 : 0] : id === 'ram' ? (mode === 'full' ? 600 : 30) : id.startsWith('drive:') && mode === 'full' ? (drives().find((x) => `drive:${x.id}` === id)?.size || 0) / 1.5e9 : id === 'files' ? 120 : 10);
+    const guess = (id) => (SECONDS[id] ? SECONDS[id][mode === 'full' ? 1 : 0] : id === 'ram' ? (mode === 'full' ? 600 : 30) : id.startsWith('drive:') && mode === 'full' ? (drives().find((x) => `drive:${x.id}` === id)?.size || 0) / 1.5e9 : id === 'files' ? 360 : 10);
     return Math.round((run.left ?? guess(run.id || '')) + run.queue.slice(run.done + 1).reduce((n, id) => n + guess(id), 0));
   }
 
