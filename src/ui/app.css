@@ -133,3 +133,10 @@ button small{display:block;margin-top:3px;font-size:9px;letter-spacing:1px;opaci
 .temps{display:flex;gap:24px;color:#aaa}
 .temps .hot{color:var(--red)}
 h2.group{margin:18px 0 4px;font-size:11px;letter-spacing:4px;text-transform:uppercase;color:#888}
+
+.why{font-size:13px;line-height:1.6;user-select:text;max-width:760px}
+.why p{margin:6px 0}
+.why h3{margin:14px 0 4px;font-size:10px;letter-spacing:3px;text-transform:uppercase;color:#999}
+.why ul,.why ol{margin:0;padding-left:20px}
+.why li{margin:3px 0}
+.box.wide{max-height:88vh;overflow:auto}

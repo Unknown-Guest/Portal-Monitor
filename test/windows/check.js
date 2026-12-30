@@ -101,6 +101,7 @@ async function hardware() {
       assert.ok(ram.errors === 0 && ram.tested > 2e8, 'memory test');
       const id = diagnose.list(parts.drives)[0].id;
       const read = await runner.send(`read ${id} 256`);
+      assert.ok(read.slow >= 0 && diagnose.list(read.at).length === 0);
       console.log('read', JSON.stringify(read));
       assert.ok(read.errors === 0 && read.read === 256 * 1024 * 1024 && read.total > read.read, 'drive read');
       const health = await runner.send('health');

@@ -26,6 +26,12 @@ function detailsOf(c) {
   return '';
 }
 
+function details(c, x) {
+  const b = button('Details', () => showWhy(x), 'small danger');
+  b.setAttribute('aria-label', `Details ${c.title}`);
+  return b;
+}
+
 function testRow(c) {
   const t = state.test, r = t.results[c.id], busy = !!t.running, now = t.running?.id === c.id;
   const run = (label, mode) => {
@@ -39,7 +45,18 @@ function testRow(c) {
     el('b', { className: 'verdict' }, now ? 'Testing' : RESULT[r?.status || 'none']),
     el('span', { className: 'grow' }, c.title,
       el('small', {}, detailsOf(c)), r ? el('small', { className: 'found' }, r.detail) : null, r?.next ? el('small', { className: 'next' }, r.next) : null),
-    el('span', { className: 'runs' }, c.timed ? [run('Quick', 'quick'), run('Full', 'full')] : run('Test', 'full')));
+    el('span', { className: 'runs' }, t.explained[c.id] ? details(c, t.explained[c.id]) : null, c.timed ? [run('Quick', 'quick'), run('Full', 'full')] : run('Test', 'full')));
+}
+
+// Everything about one fault.
+function explanation(x) {
+  const part = (name, tag, items) => (items.length ? [el('h3', {}, name), el(tag, {}, items.map((i) => el('li', {}, i)))] : []);
+  return el('div', { className: 'why' }, el('p', {}, x.what), part('Found', 'ul', x.found), part('Possible causes', 'ul', x.causes), part('What to do', 'ol', x.steps));
+}
+function showWhy(x) {
+  const close = () => { $('#modal').hidden = true; };
+  $('#modal').replaceChildren(el('div', { className: 'box wide' }, el('h2', {}, x.title), explanation(x), el('div', { className: 'row' }, button('Close', close, 'primary'))));
+  $('#modal').hidden = false;
 }
 
 function verdictCard(v) {
@@ -49,6 +66,7 @@ function verdictCard(v) {
     el('h2', {}, v.part ? (v.suspected ? 'Suspected fault' : 'Likely fault') : 'No fault found'),
     v.part ? el('strong', {}, v.part) : null,
     v.next ? el('b', { className: 'next' }, v.next) : null,
+    v.id && state.test.explained[v.id] ? explanation(state.test.explained[v.id]) : null,
     v.also?.length ? el('span', { className: 'detail' }, `Also failed: ${v.also.join(', ')}`) : null,
     el('span', { className: 'detail' }, tally));
 }

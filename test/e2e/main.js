@@ -88,6 +88,10 @@ module.exports = async ({ app, win, api, history, test, overlay, alert }) => {
     await shot('14-results');
     assert.ok(await run('document.querySelector(".verdicts strong").textContent === "RAM"'), 'the verdict does not name the RAM');
     assert.ok(await run('document.body.textContent.includes("Shut down, fit only AB12CD34")'), 'no stick guide');
+    await only('Details', 'RAM');
+    assert.ok(await run('document.querySelector("#modal .why").textContent.includes("bit position")'), 'the fault is not explained');
+    await shot('16-details');
+    await press('Close');
     await only('Full', 'CPU');
     await until('the processor test to pass', async () => (await idle()) && (await verdict('CPU')) === 'Pass');
     await only('Full', 'Drive 0');

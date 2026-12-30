@@ -119,3 +119,24 @@ test('the temperature limits can only be lowered', () => {
   const { clean } = require('../src/core/settings');
   assert.deepEqual([clean({ testCpuMax: 200, testGpuMax: 200 }).testCpuMax, clean({ testGpuMax: 200 }).testGpuMax, clean({ testCpuMax: 80 }).testCpuMax], [95, 90, 80]);
 });
+
+test('every failure is explained, with what was found', async () => {
+  const { e } = engine();
+  e.reading(cool);
+  await e.start(['crashes', 'ram'], 'quick');
+  const { explained } = e.view();
+  assert.deepEqual(Object.keys(explained).sort(), ['crashes', 'ram']);
+  assert.match(explained.crashes.what, /3 different stop codes/);
+  assert.ok(explained.crashes.found.some((x) => x.includes('MEMORY_MANAGEMENT')) && explained.crashes.found.some((x) => x.includes('Example display driver')));
+  assert.ok(explained.ram.found.some((x) => x.includes('1 bit position')));
+  assert.ok(explained.ram.steps.some((x) => x.includes('one stick at a time')));
+  assert.ok(report(e.data(), e.view().components, {}).includes('What is wrong'));
+});
+
+test('every stop code has a plain meaning, and heat is explained as cooling', () => {
+  const { MEANING, explain } = require('../src/core/explain');
+  for (const code of Object.keys(d.STOPS)) assert.ok(MEANING[code], `no meaning for ${code}`);
+  const data = { results: { cpu: { status: 'fail', detail: 'Stopped: CPU reached 96\u00b0C' } } };
+  assert.match(explain('cpu', data, 'CPU').what, /temperature reached its limit/);
+  assert.equal(explain('cpu', { results: { cpu: { status: 'none' } } }, 'CPU'), null);
+});

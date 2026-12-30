@@ -16,7 +16,7 @@ module.exports = () => {
         sticks: [{ slot: 'DIMM 1 BANK 0', size: 16 * 1024 * M, maker: 'Example', part: 'EX16G6000', serial: 'AB12CD34', speed: 4800, rated: 6000 }, { slot: 'DIMM 1 BANK 1', size: 16 * 1024 * M, maker: 'Example', part: 'EX16G6000', serial: 'AB12CD35', speed: 4800, rated: 6000 }],
         gpus: [{ name: 'Example GPU 16GB', memory: 16 * 1024 * M, driver: '32.0.15' }],
         drives: [{ id: 0, model: 'Example SSD 2TB', serial: 'E1000123', size: 2e12, type: 'SSD', bus: 'NVMe', health: 'Healthy' }], faults: [], battery: false });
-      if (is('HISTORY')) return JSON.stringify({ crashes: [{ time: t - 5 * hour, text: '0x0000001a (0x1, 0x2, 0x3, 0x4)' }, { time: t - 30 * hour, text: '0x00000050 (0x1, 0x2, 0x3, 0x4)' }, { time: t - 80 * hour, text: '0x0000012b (0x1, 0x2, 0x3, 0x4)' }], power: [], whea: [], disk: 0, memory: [] });
+      if (is('HISTORY')) return JSON.stringify({ crashes: [{ time: t - 5 * hour, text: '0x0000001a (0x1, 0x2, 0x3, 0x4)' }, { time: t - 30 * hour, text: '0x00000050 (0x1, 0x2, 0x3, 0x4)' }, { time: t - 80 * hour, text: '0x0000012b (0x1, 0x2, 0x3, 0x4)' }], power: [], whea: [], disk: 0, memory: [], updates: [{ time: t - 90 * hour, name: 'Example display driver 32.0' }] });
       if (is('NETWORK')) return JSON.stringify({ adapters: [{ name: 'Example Wi-Fi', up: true, speed: '866.7 Mbps' }], router: true });
       if (is('USB')) return JSON.stringify([{ id: 'USB\\ROOT', name: 'USB Root Hub' }]);
       return '{}';
@@ -29,7 +29,7 @@ module.exports = () => {
           const [kind] = command.split(' ');
           const answer = { dumps: { dumps: [] }, health: { drives: [{ id: 0, health: 'Healthy', wear: 3, hours: 1240, readErrors: 0, writeErrors: 0 }] },
             read: { errors: 0, read: 2e12, total: 2e12 }, files: { result: 'NoErrorsFound' }, cpu: { errors: 0, threads: 16, rounds: 5000 },
-            ram: { errors: 37, tested: 22 * 1024 * M, total: 32 * 1024 * M } }[kind];
+            ram: { errors: 37, tested: 22 * 1024 * M, total: 32 * 1024 * M, bits: 1, patterns: ['all ones', 'random data'] } }[kind];
           let at = 0;
           const timer = setInterval(() => {
             if (++at < 4 || fake.slow === kind) return progress({ progress: Math.min(90, at * 20), left: 540 });

@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const d = require('./diagnose');
+const { explain } = require('./explain');
 
 const TITLES = { crashes: 'Crash history', cpu: 'CPU', ram: 'RAM', gpu: 'GPU', vram: 'Video memory', files: 'File system', cooling: 'Cooling and fans',
   power: 'Power supply', board: 'Motherboard', bios: 'BIOS', battery: 'Battery', network: 'Network', usb: 'USB ports', speakers: 'Speakers',
@@ -252,8 +253,9 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
       return { id, title: title(id), hands: HANDS.includes(id), timed, times, group: HANDS.includes(id) ? 'Hands-on' : id === 'crashes' ? 'History' : 'Hardware' };
     });
     const fitted = d.list(store.parts?.sticks).map((s) => s.serial);
+    const explained = Object.fromEntries(components.map((c) => [c.id, explain(c.id, store, c.title)]).filter(([, x]) => x));
     return {
-      rev, parts: store.parts, results: store.results, sticks: store.sticks, components,
+      rev, parts: store.parts, results: store.results, sticks: store.sticks, components, explained,
       verdict: d.verdict(components, store.results), guide: d.stickGuide(store.known, store.sticks, fitted, store.results),
       totals: { quick: total('quick'), full: total('full') },
       running: run ? { id: run.id, title: run.id ? title(run.id) : 'Reading parts', share: run.share, step: run.done + 1, steps: run.total, left: run.total ? timeLeft(currentMode) : null, temps: temps() } : null,

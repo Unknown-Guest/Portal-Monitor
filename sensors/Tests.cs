@@ -84,6 +84,9 @@ namespace PortalMonitor
         }
 
         // ---------- processor: the same sums again and again, which must always give the same answer ----------
+        [DllImport("kernel32.dll")] static extern IntPtr GetCurrentThread();
+        [DllImport("kernel32.dll")] static extern UIntPtr SetThreadAffinityMask(IntPtr thread, UIntPtr mask);
+
         static ulong Work(int seed)
         {
             var random = new Random(seed);
@@ -110,12 +113,17 @@ namespace PortalMonitor
             var expected = Enumerable.Range(0, 16).Select(Work).ToArray();
             long errors = 0, rounds = 0;
             var clock = Stopwatch.StartNew();
+            var failed = new ConcurrentDictionary<int, bool>();
             var threads = Enumerable.Range(0, Environment.ProcessorCount).Select(t => new Thread(() =>
             {
+                // Each thread stays on its own processor, so a wrong answer names it.
+                var pinned = t < 64 && SetThreadAffinityMask(GetCurrentThread(), (UIntPtr)(1UL << t)) != UIntPtr.Zero;
                 for (var i = t; clock.Elapsed.TotalSeconds < seconds; i++)
                 {
-                    try { if (Work(i % 16) != expected[i % 16]) Interlocked.Increment(ref errors); }
-                    catch (Exception) { Interlocked.Increment(ref errors); }
+                    bool wrong;
+                    try { wrong = Work(i % 16) != expected[i % 16]; }
+                    catch (Exception) { wrong = true; }
+                    if (wrong) { Interlocked.Increment(ref errors); if (pinned) failed[t] = true; }
                     Interlocked.Increment(ref rounds);
                 }
             }) { IsBackground = true }).ToList();
@@ -126,7 +134,7 @@ namespace PortalMonitor
                 Progress(clock.Elapsed.TotalSeconds / seconds, Math.Max(0, seconds - clock.Elapsed.TotalSeconds));
             }
             threads.ForEach(t => t.Join());
-            Send("{\"done\":true,\"errors\":" + errors + ",\"rounds\":" + rounds + ",\"threads\":" + threads.Count + "}");
+            Send("{\"done\":true,\"errors\":" + errors + ",\"rounds\":" + rounds + ",\"threads\":" + threads.Count + ",\"cores\":[" + string.Join(",", failed.Keys.OrderBy(k => k)) + "]}");
         }
 
         // ---------- memory: patterns written to as much free memory as is safe to take, then read back ----------
@@ -139,7 +147,9 @@ namespace PortalMonitor
         }
         [DllImport("kernel32.dll", SetLastError = true)] static extern bool GlobalMemoryStatusEx([In, Out] MemoryStatus status);
 
-        static ulong Pattern(int kind, long at)
+        static readonly string[] Patterns = { "all zeros", "all ones", "alternating bits", "alternating bits reversed", "own address", "random data", "one moving bit", "one moving gap" };
+
+        static ulong Pattern(int kind, long at, int pass)
         {
             switch (kind)
             {
@@ -149,10 +159,13 @@ namespace PortalMonitor
                 case 3: return 0xAAAAAAAAAAAAAAAA;
                 // Each place holds its own address, which catches two places answering as one.
                 case 4: return (ulong)at;
-                default:
-                    var x = unchecked((ulong)at * 0x9E3779B97F4A7C15);
+                // Different numbers on every pass.
+                case 5:
+                    var x = unchecked(((ulong)at + (ulong)pass * 0x632BE59BD9B4E019) * 0x9E3779B97F4A7C15);
                     x ^= x >> 29;
                     return unchecked(x * 0xBF58476D1CE4E5B9);
+                case 6: return 1UL << (int)((at + pass) & 63);
+                default: return ~(1UL << (int)((at + pass) & 63));
             }
         }
 
@@ -171,27 +184,44 @@ namespace PortalMonitor
             catch (OutOfMemoryException) { }
             if (blocks.Count == 0) throw new InvalidOperationException("Not enough free memory");
             long errors = 0;
-            var steps = passes * 6 * 2;
+            ulong flipped = 0;
+            var found = new SortedSet<int>();
+            var guard = new object();
+            var steps = passes * Patterns.Length * 2;
             var step = 0;
             var clock = Stopwatch.StartNew();
             var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount) };
             for (var pass = 0; pass < passes; pass++)
-                for (var kind = 0; kind < 6; kind++)
+                for (var kind = 0; kind < Patterns.Length; kind++)
                     for (var check = 0; check < 2; check++)
                     {
                         var reading = check == 1;
                         var k = kind;
+                        var p = pass;
+                        // On the last pass of a long test, leave one pattern sitting to catch cells that fade.
+                        if (reading && passes > 1 && pass == passes - 1 && kind == 3)
+                            for (var second = 0; second < 60; second++) { Thread.Sleep(1000); Progress((double)step / steps, null); }
                         Parallel.For(0, blocks.Count, options, i =>
                         {
                             var block = blocks[i];
                             var start = (long)i * words;
-                            if (!reading) for (var j = 0; j < block.Length; j++) block[j] = Pattern(k, start + j);
-                            else for (var j = 0; j < block.Length; j++) if (block[j] != Pattern(k, start + j)) Interlocked.Increment(ref errors);
+                            if (!reading) { for (var j = 0; j < block.Length; j++) block[j] = Pattern(k, start + j, p); return; }
+                            for (var j = 0; j < block.Length; j++)
+                            {
+                                var difference = block[j] ^ Pattern(k, start + j, p);
+                                if (difference == 0) continue;
+                                lock (guard) { errors++; flipped |= difference; found.Add(k); }
+                            }
                         });
                         step++;
                         Progress((double)step / steps, clock.Elapsed.TotalSeconds / step * (steps - step));
                     }
-            Send("{\"done\":true,\"errors\":" + errors + ",\"tested\":" + (long)blocks.Count * words * 8 + ",\"total\":" + status.Total + "}");
+            var bits = 0;
+            for (; flipped != 0; flipped >>= 1) bits += (int)(flipped & 1);
+            var b = new StringBuilder("{\"done\":true,\"errors\":" + errors + ",\"tested\":" + (long)blocks.Count * words * 8 + ",\"total\":" + status.Total + ",\"bits\":" + bits + ",\"patterns\":[");
+            var first = true;
+            foreach (var k in found) { if (!first) b.Append(','); first = false; Json.Text(b, Patterns[k]); }
+            Send(b.Append("]}").ToString());
         }
 
         // ---------- drives: every block read, nothing written ----------
@@ -215,6 +245,9 @@ namespace PortalMonitor
                 const int size = 4 << 20;
                 var buffer = VirtualAlloc(IntPtr.Zero, (IntPtr)size, 0x3000, 4);
                 var bad = 0;
+                var slow = 0;
+                var where = new List<long>();
+                var one = new Stopwatch();
                 long at = 0;
                 var clock = Stopwatch.StartNew();
                 var told = 0.0;
@@ -223,9 +256,14 @@ namespace PortalMonitor
                     while (at < end && bad < 100)
                     {
                         var want = (int)Math.Min(size, end - at);
-                        if (!ReadFile(file, buffer, want, out var got, IntPtr.Zero) || got == 0)
+                        one.Restart();
+                        var ok = ReadFile(file, buffer, want, out var got, IntPtr.Zero) && got != 0;
+                        // Four megabytes taking over a second means the drive is struggling.
+                        if (ok && one.ElapsedMilliseconds > 1000) slow++;
+                        if (!ok)
                         {
                             bad++;
+                            if (where.Count < 5) where.Add(at >> 30);
                             SetFilePointerEx(file, at + want, IntPtr.Zero, 0);
                             got = want;
                         }
@@ -238,7 +276,7 @@ namespace PortalMonitor
                     }
                 }
                 finally { VirtualFree(buffer, IntPtr.Zero, 0x8000); }
-                Send("{\"done\":true,\"errors\":" + bad + ",\"read\":" + at + ",\"total\":" + length + "}");
+                Send("{\"done\":true,\"errors\":" + bad + ",\"read\":" + at + ",\"total\":" + length + ",\"slow\":" + slow + ",\"at\":[" + string.Join(",", where) + "]}");
             }
         }
 

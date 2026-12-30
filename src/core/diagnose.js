@@ -35,7 +35,8 @@ function ms($e) { ([DateTimeOffset]$e.TimeCreated).ToUnixTimeMilliseconds() }
 [pscustomobject]@{
   crashes = @(events 'Microsoft-Windows-WER-SystemErrorReporting' 1001 | ForEach-Object { [pscustomobject]@{ time = ms $_; text = "$($_.Properties[0].Value)" } })
   power = @(events 'Microsoft-Windows-Kernel-Power' 41 | ForEach-Object { [pscustomobject]@{ time = ms $_; code = [long]$_.Properties[0].Value } })
-  whea = @(events 'Microsoft-Windows-WHEA-Logger' $null | ForEach-Object { [pscustomobject]@{ time = ms $_; id = $_.Id; level = [int]$_.Level } })
+  whea = @(events 'Microsoft-Windows-WHEA-Logger' $null | ForEach-Object { $c = if ($_.Message -match 'Component:\\s*([^\\r\\n]+)') { $matches[1].Trim() } else { '' }; [pscustomobject]@{ time = ms $_; id = $_.Id; level = [int]$_.Level; component = $c } })
+  updates = @(events 'Microsoft-Windows-WindowsUpdateClient' @(19) | ForEach-Object { [pscustomobject]@{ time = ms $_; name = "$($_.Properties[0].Value)" } })
   disk = @(events 'disk' @(7, 51, 153)).Count
   memory = @(events 'Microsoft-Windows-MemoryDiagnostics-Results' $null | ForEach-Object { [pscustomobject]@{ time = ms $_; id = $_.Id } })
 } | ConvertTo-Json -Depth 4 -Compress`;
@@ -159,9 +160,13 @@ function drive(info, health, read) {
   const bad = (info?.health && info.health !== 'Healthy') || (health?.readErrors || 0) + (health?.writeErrors || 0) > 0;
   const facts = [info?.health, health?.wear !== undefined && health?.wear !== null ? `${health.wear}% worn` : null,
     health?.hours ? `${health.hours} hours on` : null].filter(Boolean);
-  if (read?.errors) return result('fail', [...facts, count(read.errors, 'unreadable area')].join(' \u00b7 '), 'Back up now and replace the drive');
+  if (read?.errors) {
+    const where = list(read.at).map((n) => `${n} GB`).join(', ');
+    return { ...result('fail', [...facts, count(read.errors, 'unreadable area')].join(' \u00b7 '), 'Back up now and replace the drive'), facts: where ? [`Unreadable at ${where} into the drive`] : [] };
+  }
   if (bad) return result('fail', [...facts, 'errors reported by the drive'].join(' \u00b7 '), 'Back up now and replace the drive');
-  if (read && read.read >= read.total) return result('pass', [...facts, 'every block read'].join(' \u00b7 '));
+  if (read?.slow) facts.push(count(read.slow, 'slow area'));
+  if (read && read.read >= read.total) return result('pass', [...facts, 'every block read'].join(' \u00b7 '), read.slow > 20 ? 'Back up, and test again in a week' : '');
   return result('none', [...facts, read ? `${gb(read.read)} of ${gb(read.total)} read` : 'not read through'].join(' \u00b7 '));
 }
 
@@ -169,13 +174,21 @@ const files = (answer) => (answer?.result === 'NoErrorsFound' ? result('pass', '
   : answer?.result ? result('fail', answer.result, 'Back up, then run Windows drive repair') : result('none', 'Windows did not answer'));
 
 function cpu(answer, full) {
-  if (answer.errors) return result('fail', count(answer.errors, 'wrong answer'), 'Reset BIOS to defaults, check cooling');
+  if (answer.errors) {
+    const cores = list(answer.cores);
+    return { ...result('fail', count(answer.errors, 'wrong answer'), 'Reset BIOS to defaults, check cooling'),
+      facts: cores.length ? [`Wrong answers came from logical processor ${cores.join(', ')} of ${answer.threads}`] : [] };
+  }
   return full ? result('pass', `${answer.threads} threads, no wrong answers`) : result('none', 'Short run: no wrong answers');
 }
 
 // Memory in use cannot be tested from inside Windows, so this never passes.
 function ram(answer) {
-  if (answer.errors) return result('fail', `${count(answer.errors, 'error')} in ${gb(answer.tested)}`, `Back up. ${RAM_NEXT}`);
+  if (answer.errors) {
+    return { ...result('fail', `${count(answer.errors, 'error')} in ${gb(answer.tested)}`, `Back up. ${RAM_NEXT}`),
+      facts: [answer.bits ? `${count(answer.bits, 'bit position')} came back wrong${answer.bits === 1 ? ', which usually means one bad cell or data line' : ''}` : null,
+        list(answer.patterns).length ? `Failed with: ${list(answer.patterns).join(', ')}` : null].filter(Boolean) };
+  }
   return result('none', `No errors in ${gb(answer.tested)} of ${gb(answer.total)}`);
 }
 
@@ -192,7 +205,7 @@ function verdict(components, results) {
   const log = failed.find((c) => c.id === 'crashes');
   const first = own[0] || log;
   if (!first) return { ...tally, part: null, next: tally.none ? 'Run a full check' : '' };
-  return { ...tally, part: first.id === 'crashes' ? results.crashes.part || 'Unknown' : first.title, next: results[first.id].next,
+  return { ...tally, id: first.id, part: first.id === 'crashes' ? results.crashes.part || 'Unknown' : first.title, next: results[first.id].next,
     also: own.slice(1).map((c) => c.title), suspected: first.id === 'crashes' };
 }
 
