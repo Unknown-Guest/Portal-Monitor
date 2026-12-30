@@ -11,9 +11,15 @@ const { updater } = require('./core/updater');
 const startup = require('./core/startup');
 const taskmgr = require('./core/taskmgr');
 const driver = require('./core/driver');
+const os = require('os');
+const { createEngine } = require('./core/engine');
+const { gpuTest } = require('./core/gpu');
+const testRunner = require('./core/runner');
+const diagnose = require('./core/diagnose');
+const { report } = require('./core/report');
 const ps = require('./core/powershell');
 
-const { app, BrowserWindow, ipcMain, Menu, Tray, shell, protocol, screen, globalShortcut } = electron;
+const { app, BrowserWindow, dialog, ipcMain, Menu, Tray, shell, protocol, screen, globalShortcut } = electron;
 const hidden = process.argv.includes('--hidden');
 const loginItem = { args: ['--hidden'] };
 const page = (name) => path.join(__dirname, 'ui', name);
@@ -67,6 +73,15 @@ function start() {
 
   let frame = null, apps = [], values = null, active = [], startupItems = [];
   const send = (w, channel, data) => { if (w && !w.isDestroyed()) w.webContents.send(channel, data); };
+  const engine = createEngine({
+    dir: dataDir,
+    openRunner: test ? test.runner : (admin) => testRunner.open({ helper: helperPath(), admin }),
+    ask: test ? test.ask : ps.run,
+    gpu: test ? test.gpu : gpuTest({ BrowserWindow, ipcMain }),
+    // Fixed ceilings for the load tests.
+    limits: () => ({ cpu: 95, gpu: 90 }),
+    bootTime: () => Date.now() - os.uptime() * 1000,
+  });
 
   // --- Portal Monitor's own cost ---
   const own = () => {
@@ -76,7 +91,7 @@ function start() {
   const state = () => ({
     ready: !!frame, keys: KEYS, keyTaken: !bound, admin: !!frame?.admin, driver: !!frame?.driver, values, apps,
     sensors: frame?.sensors || [], sys: frame?.sys, warnings: active, paused: history.paused, own: frame ? own() : null,
-    settings: settings.data, update: updates.get(), titlebar: process.platform === 'win32',
+    settings: settings.data, test: engine.view(), update: updates.get(), titlebar: process.platform === 'win32',
   });
 
   // --- the overlay and the warning box: our own windows on top, never anything inside a game ---
@@ -121,6 +136,7 @@ function start() {
     apps = group(f.procs);
     values = headline(f, front());
     history.add(values, apps);
+    engine.reading(values);
     const w = warn(values, settings.data);
     active = w.active;
     if (w.fresh.length) warnBox(w.fresh);
@@ -227,6 +243,22 @@ function start() {
       if (!app.isPackaged) throw new Error('Installed app only');
       await driver.install(ps.elevated);
     },
+    testWarnings: (ids, mode) => engine.warnings(ids || null, mode === 'full' ? 'full' : 'quick'),
+    // Runs on in the background; the window follows it from the readings.
+    testStart: (ids, mode, allowNoTemp) => {
+      if (engine.busy()) throw new Error('A test is already running');
+      engine.start(Array.isArray(ids) ? ids.map(String) : null, mode === 'full' ? 'full' : 'quick', !!allowNoTemp)
+        .catch((e) => send(win, 'problem', e.message)).finally(() => send(win, 'frame', state()));
+    },
+    testStop: () => engine.stop(),
+    testRecord: (id, status, detail) => engine.record(String(id), String(status), detail),
+    testUsb: async () => diagnose.list(JSON.parse(await (test ? test.ask : ps.run)(diagnose.USB))),
+    testReport: async (hideSerials) => {
+      const to = test ? { filePath: path.join(dataDir, 'report.html') } : await dialog.showSaveDialog(win, { defaultPath: 'PortalMonitor report.html', filters: [{ name: 'Report', extensions: ['html'] }] });
+      if (to.canceled || !to.filePath) return false;
+      fs.writeFileSync(to.filePath, report(engine.data(), engine.view().components, { hideSerials: !!hideSerials }));
+      return true;
+    },
     checkUpdates: () => updates.check(),
     install: () => { quitting = true; require('electron-updater').autoUpdater.quitAndInstall(true, true); },
   };
@@ -264,10 +296,12 @@ function start() {
   bindKey();
   globalShortcut.register(MARK_KEY, () => history.mark());
 
-  app.on('before-quit', () => { quitting = true; history.flush(); feed?.stop(); overlay?.destroy(); alertBox?.destroy(); });
+  app.on('before-quit', () => { quitting = true; engine.stop(); history.flush(); feed?.stop(); overlay?.destroy(); alertBox?.destroy(); });
   win.loadFile(page('index.html')).then(() => {
     if (test) { const tick = () => onFrame(test.frame()); tick(); setInterval(tick, 1000); } else feed = source({ helper: helperPath(), onFrame });
     syncOverlay();
+    // Name the parts as soon as the page is up.
+    engine.loadParts().catch(() => {});
     if (test) require(path.resolve(process.env.PORTAL_MONITOR_TEST))({ app, win, api, history, test, overlay: () => overlay, alert: () => alertBox });
   });
 }

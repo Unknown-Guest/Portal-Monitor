@@ -1,4 +1,4 @@
-const TABS = [['processes', 'Processes'], ['startup', 'Startup'], ['monitor', 'Monitor'], ['history', 'History'], ['settings', 'Settings']];
+const TABS = [['processes', 'Processes'], ['startup', 'Startup'], ['monitor', 'Monitor'], ['history', 'History'], ['test', 'Test'], ['settings', 'Settings']];
 const COLUMNS = [['name', 'Name'], ['cpu', 'CPU'], ['mem', 'Memory'], ['gpu', 'GPU'], ['disk', 'Disk'], ['net', 'Net']];
 const SPANS = [[5, '5 min'], [15, '15 min'], [60, '1 hour'], [360, '6 hours'], [1440, '24 hours'], [4320, '3 days'], [10080, '7 days'], [43200, '30 days']];
 const HOURS_TEXT = { 1: '1 hour', 6: '6 hours', 12: '12 hours', 24: '24 hours', 72: '3 days', 168: '7 days', 336: '14 days', 720: '30 days' };
@@ -240,7 +240,7 @@ function settings() {
 }
 
 // ---------- the page ----------
-const PAGES = { processes, startup, monitor: monitorPage, history: history_, settings };
+const PAGES = { processes, startup, monitor: monitorPage, history: history_, test: testPage, settings };
 function chrome() {
   document.body.classList.toggle('framed', !!state.titlebar);
   $('#nav').replaceChildren(...TABS.map(([key, label]) => button(label, () => {
@@ -275,6 +275,7 @@ function paint() {
   $('#warnings')?.replaceWith(banner());
   if (tab === 'processes') { if (!held) $('#live')?.replaceChildren(...rows()); }
   else if (tab === 'monitor') render();
+  else if (tab === 'test') { if (state.test.rev !== drawn && !held) render(); }
   // Redrawn once when the driver turns up, which can be some seconds after installing it.
   else if (tab === 'settings' && !!$('#install-driver') && state.driver) render();
   // And when the shortcut has switched the overlay, or become free or taken.

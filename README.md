@@ -1,7 +1,7 @@
 # Portal Monitor
 
 A task manager and monitor for your Windows PC. See what is running, end what is playing up, watch usage
-and temperatures, and look back at what happened when it lagged.
+and temperatures, look back at what happened when it lagged, and test the PC's hardware.
 
 **Download:** [PortalMonitorSetup.exe](https://github.com/Unknown-Guest/Portal-Monitor/releases/latest/download/PortalMonitorSetup.exe)
 
@@ -20,6 +20,15 @@ The overlay is an ordinary window kept on top. Nothing is ever injected into or 
 does not show over exclusive fullscreen. Frames per second are counted for DirectX games only.
 
 History stays on the PC. The only downloads are app updates from this repository, and PawnIO if you ask for it.
+
+## Testing the hardware
+
+The **Test** tab runs a quick check, a full check, or one component at a time. A result is Pass only when the
+whole of that test ran; anything partly tested says Not tested. Drives are only ever read. Load tests stop at
+95 °C (processor) or 90 °C (graphics card), and when Stop is pressed or the app closes.
+
+The tests run in a second copy of the helper, which asks for admin only for drives, the file system and crash
+dumps. It takes a few fixed commands and nothing else.
 
 ## If Task Manager will not open
 

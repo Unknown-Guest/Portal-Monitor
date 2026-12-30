@@ -12,7 +12,7 @@ const PATHS = {
   history: 'M3 12a9 9 0 1 0 3-6.7M3 4v4h4M12 7v5l3 3',
   settings: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2',
   folder: 'M3 6h6l2 3h10v10H3z', open: 'M9 6l6 6-6 6', shut: 'M6 9l6 6 6-6', pause: 'M7 5v14M17 5v14', play: 'M6 4l13 8-13 8z',
-  pin: 'M12 21v-6M7 3h10l-2 6 3 6H6l3-6z', app: 'M4 4h16v16H4zM4 9h16',
+  pin: 'M12 21v-6M7 3h10l-2 6 3 6H6l3-6z', test: 'M9 3h6M10 3v6l-5 10a1.5 1.5 0 0 0 1.4 2h11.2a1.5 1.5 0 0 0 1.4-2L14 9V3M7.5 15h9', app: 'M4 4h16v16H4zM4 9h16',
 };
 function icon(name) {
   const NS = 'http://www.w3.org/2000/svg';
@@ -54,9 +54,9 @@ function logo(file) {
   box.append(img);
   return box;
 }
-function ask(title, detail, yes, then) {
+function ask(title, detail, yes, then, other) {
   const close = () => { $('#modal').hidden = true; };
   $('#modal').replaceChildren(el('div', { className: 'box' }, el('h2', {}, title), detail ? el('p', { className: 'detail' }, detail) : null,
-    el('div', { className: 'row' }, button('Cancel', close), button(yes, () => { close(); then(); }, 'danger'))));
+    el('div', { className: 'row' }, button('Cancel', close), other ? button(other[0], () => { close(); other[1](); }, 'primary') : null, button(yes, () => { close(); then(); }, 'danger'))));
   $('#modal').hidden = false;
 }

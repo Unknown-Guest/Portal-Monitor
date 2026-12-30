@@ -1,0 +1,248 @@
+// Runs the tests one at a time, watches temperatures, and saves after every step so nothing is lost
+// if the PC or the app stops part way.
+const fs = require('fs');
+const path = require('path');
+const d = require('./diagnose');
+
+const TITLES = { crashes: 'Crash history', cpu: 'CPU', ram: 'RAM', gpu: 'GPU', vram: 'Video memory', files: 'File system', cooling: 'Cooling and fans',
+  power: 'Power supply', board: 'Motherboard', bios: 'BIOS', battery: 'Battery', network: 'Network', usb: 'USB ports', speakers: 'Speakers',
+  microphone: 'Microphone', display: 'Display', keyboard: 'Keyboard', mouse: 'Mouse' };
+const HANDS = ['usb', 'speakers', 'microphone', 'display', 'keyboard', 'mouse'];
+// Seconds of load: [quick, full].
+const SECONDS = { cpu: [60, 900], gpu: [45, 900], vram: [30, 360], cooling: [90, 600], power: [90, 600] };
+const LOADS = { cpu: ['cpu'], gpu: ['gpu'], vram: ['gpu'], cooling: ['cpu', 'gpu'], power: ['cpu', 'gpu'] };
+const TEMP = { cpu: 'cpuTemp', gpu: 'gpuTemp' };
+
+const read = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } };
+
+function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.now }) {
+  const file = path.join(dir, 'tests.json');
+  const saved = read(file, {});
+  const store = { results: saved.results || {}, sticks: saved.sticks || {}, parts: saved.parts || null, history: saved.history || null, dumps: saved.dumps || [], running: saved.running || null };
+  let rev = 0, run = null, values = null, seen = now();
+
+  const save = () => {
+    rev++;
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(`${file}.new`, JSON.stringify(store));
+    fs.renameSync(`${file}.new`, file);
+  };
+  const put = (id, r, mode) => { store.results[id] = { ...r, at: now(), mode }; save(); };
+
+  // Something was left running: either the PC went down during it, or only the app did.
+  if (store.running) {
+    const { id, since } = store.running;
+    store.running = null;
+    put(id, bootTime() > since ? d.result('fail', 'The PC restarted during this test', 'Check cooling and power, then run it again')
+      : d.result('none', 'The app closed during this test'), 'full');
+  }
+
+  const drives = () => d.list(store.parts?.drives).filter((x) => x.bus !== 'USB');
+  const title = (id) => (id.startsWith('drive:') ? `Drive ${id.slice(6)}` : TITLES[id]);
+  const known = (id) => !!TITLES[id] || drives().some((x) => `drive:${x.id}` === id);
+  const needsAdmin = (id, mode) => id.startsWith('drive:') || id === 'files' || id === 'crashes';
+  const plan = (mode) => ['crashes', 'board', 'bios', ...drives().map((x) => `drive:${x.id}`), 'network', ...(store.parts?.battery ? ['battery'] : []),
+    'cpu', 'ram', 'gpu', 'vram', ...(mode === 'full' ? ['files', 'cooling', 'power'] : [])];
+
+  async function loadParts() {
+    store.parts = JSON.parse(await ask(d.PARTS));
+    save();
+    return store.parts;
+  }
+
+  // ---------- temperatures ----------
+  // Called once a second with the latest readings.
+  function reading(v) {
+    values = v;
+    seen = now();
+    if (!run?.load) return;
+    for (const chip of run.load.chips) {
+      const t = v[TEMP[chip]];
+      if (t !== null && t !== undefined) {
+        run.load.peak[chip] = Math.max(run.load.peak[chip] ?? 0, t);
+        run.load.missed[chip] = 0;
+        if (t >= limits()[chip]) halt(`${chip.toUpperCase()} reached ${Math.round(t)}\u00b0C`, chip);
+      } else if (run.load.peak[chip] !== undefined && ++run.load.missed[chip] >= 5) halt(`${chip.toUpperCase()} temperature stopped reading`);
+    }
+  }
+  // Also if the readings themselves stop arriving.
+  const watchdog = () => { if (run?.load && now() - seen > 8000) halt('The sensors stopped reading'); };
+  function halt(why, hot) {
+    if (!run?.load || run.load.stopped) return;
+    run.load.stopped = { why, hot };
+    run.load.cancel();
+  }
+
+  // What the person should be asked before these tests start.
+  function warnings(ids, mode) {
+    const chips = [...new Set((ids || plan(mode)).flatMap((id) => LOADS[id] || []))];
+    return { noTemp: chips.filter((c) => values?.[TEMP[c]] === null || values?.[TEMP[c]] === undefined) };
+  }
+
+  // ---------- running ----------
+  async function runnerFor() {
+    if (run.runner) return run.runner;
+    try { run.runner = await openRunner(run.admin); } catch (e) {
+      if (!run.admin) throw e;
+      // No admin: carry on with what can be done without it.
+      run.admin = false;
+      run.refused = true;
+      run.runner = await openRunner(false);
+    }
+    return run.runner;
+  }
+  const progress = (share, left) => { run.share = share; run.left = left; rev++; };
+  const command = async (line) => {
+    const runner = await runnerFor();
+    try { return await runner.send(line, (m) => progress(m.progress, m.left)); } catch (e) {
+      if (e.message === 'The test stopped' && run.runner === runner) run.runner = null;
+      throw e;
+    }
+  };
+
+  // Load tests: the processor in the helper, the graphics card in a hidden window, or both at once.
+  async function loaded(id, mode, allowNoTemp) {
+    const chips = LOADS[id], seconds = SECONDS[id][mode === 'full' ? 1 : 0];
+    const missing = warnings([id]).noTemp;
+    if (missing.length && (mode === 'full' || !allowNoTemp)) return d.result('none', `No ${missing.join(' or ').toUpperCase()} temperature reading`, missing.includes('cpu') ? 'Install the PawnIO driver in Settings' : '');
+    if (chips.includes('cpu')) await runnerFor();
+    const jobs = {};
+    run.load = { chips, peak: {}, missed: {}, stopped: null, cancel: () => { if (chips.includes('cpu')) { run.runner?.close(); run.runner = null; } gpu.stop(); } };
+    seen = now();
+    const started = now();
+    const tick = setInterval(() => { watchdog(); if (run?.load && chips.length > 1) progress(Math.min(100, ((now() - started) / 10) / seconds), Math.max(0, seconds - (now() - started) / 1000)); }, 500);
+    try {
+      if (chips.includes('cpu')) jobs.cpu = command(`cpu ${seconds}`);
+      if (chips.includes('gpu')) {
+        const card = d.list(store.parts?.gpus).reduce((n, g) => Math.max(n, g.memory || 0), 0);
+        const memory = id === 'vram' ? Math.min(12 * 1024 ** 3, mode === 'full' ? card * 0.7 : 1024 ** 3) : 512 * 1024 ** 2;
+        jobs.gpu = gpu.run({ kind: id === 'vram' ? 'memory' : 'load', seconds, memory: Math.max(256 * 1024 ** 2, memory) }, (p) => { if (chips.length === 1) progress(p.progress, p.left); });
+      }
+      const done = Object.fromEntries(await Promise.all(Object.entries(jobs).map(async ([k, job]) => [k, await job])));
+      if (run.load.stopped) throw new Error('stopped');
+      return judgeLoad(id, mode === 'full', done, run.load.peak);
+    } catch (e) {
+      // Let the other half finish failing before moving on.
+      run.load.cancel();
+      await Promise.allSettled(Object.values(jobs));
+      const s = run.load.stopped;
+      if (s?.hot) return d.result('fail', `Stopped: ${s.why}`, `Clean dust, check the ${s.hot === 'cpu' ? 'CPU cooler' : 'graphics card fans'}`);
+      if (s) return d.result('none', `Stopped: ${s.why}`);
+      throw e;
+    } finally {
+      clearInterval(tick);
+      run.load = null;
+    }
+  }
+
+  function judgeLoad(id, full, done, peak) {
+    const temps = Object.entries(peak).map(([k, v]) => `${k.toUpperCase()} peak ${Math.round(v)}\u00b0C`).join(' \u00b7 ');
+    const join = (r) => ({ ...r, detail: [r.detail, temps].filter(Boolean).join(' \u00b7 ') });
+    if (done.cpu?.errors) return join(d.cpu(done.cpu, full));
+    if (done.gpu?.lost) return join(d.result('fail', 'The graphics card stopped responding', 'Reinstall the graphics driver, remove any overclock'));
+    if (done.gpu?.none) return join(d.result('none', done.gpu.none));
+    if (done.gpu?.errors) return join(d.result('fail', d.count(done.gpu.errors, 'wrong value'), 'Remove any overclock, then contact the card\u2019s warranty'));
+    if (id === 'cpu') return join(d.cpu(done.cpu, full));
+    if (id === 'gpu') return join(full ? d.result('pass', 'No wrong values under load') : d.result('none', 'Short run: no wrong values'));
+    if (id === 'vram') return join(d.result('none', `No errors in ${d.gb(done.gpu.bytes)}`));
+    if (id === 'cooling') return join(full && peak.cpu !== undefined && peak.gpu !== undefined ? d.result('pass', 'Stayed under the limits') : d.result('none', 'Not every temperature was tested in full'));
+    const off = d.powerOffs(store.history);
+    return join(d.result('none', `No restart under load. Software cannot pass a power supply${off ? ` \u00b7 ${d.count(off, 'sudden power-off')} in 30 days` : ''}`, off ? 'Check power cables and the power supply' : ''));
+  }
+
+  async function step(id, mode, allowNoTemp) {
+    if (LOADS[id]) return loaded(id, mode, allowNoTemp);
+    if (id === 'crashes') {
+      store.history = JSON.parse(await ask(d.HISTORY));
+      if (run.admin) await runnerFor();
+      if (run.admin) store.dumps = (await command('dumps')).dumps;
+      return d.crashes(store.history, store.dumps);
+    }
+    if (id === 'board') return d.board(store.parts, store.history || JSON.parse(await ask(d.HISTORY)));
+    if (id === 'bios') return d.bios(store.parts);
+    if (id === 'battery') return d.battery(JSON.parse(await ask(d.BATTERY)));
+    if (id === 'network') return d.network(JSON.parse(await ask(d.NETWORK)));
+    if (id === 'ram') {
+      const r = d.ram(await command(mode === 'full' ? 'ram 0 2' : 'ram 2048 1'));
+      // With one stick fitted, the result belongs to that stick.
+      const sticks = d.list(store.parts?.sticks);
+      if (sticks.length === 1 && sticks[0].serial) store.sticks[sticks[0].serial] = { slot: sticks[0].slot, part: sticks[0].part, status: r.status, detail: r.detail, at: now() };
+      return r;
+    }
+    if (run.admin) await runnerFor();
+    if (id === 'files') return run.admin ? d.files(await command('files')) : d.result('none', 'Needs admin');
+    const info = drives().find((x) => `drive:${x.id}` === id);
+    if (!run.admin) return d.drive(info, null, null);
+    const health = d.list((await command('health')).drives).find((x) => x.id === info.id);
+    const sofar = d.drive(info, health, null);
+    // A drive that already reports trouble is not worked any harder: back it up first.
+    if (mode !== 'full' || sofar.status === 'fail') return sofar;
+    return d.drive(info, health, await command(`read ${info.id} 0`));
+  }
+
+  async function start(ids, mode, allowNoTemp) {
+    if (run) throw new Error('A test is already running');
+    run = { queue: [], done: 0, total: 0, runner: null, load: null, stop: false, id: null, share: null, left: null };
+    rev++;
+    try {
+      await loadParts();
+      const queue = ids || plan(mode);
+      if (!queue.every(known) || queue.some((id) => HANDS.includes(id))) throw new Error('Unknown test');
+      Object.assign(run, { queue, total: queue.length, admin: queue.some(needsAdmin) });
+      for (const id of queue) {
+        if (run.stop) break;
+        Object.assign(run, { id, share: null, left: null });
+        store.running = { id, since: now() };
+        save();
+        let r;
+        try { r = await step(id, mode, allowNoTemp); } catch (e) { r = run.stop ? d.result('none', 'Stopped') : d.result('none', e.message); }
+        if (run.stop) r = d.result('none', 'Stopped');
+        else if (run.refused && needsAdmin(id) && r.status === 'pass' && id !== 'crashes') r = d.result('none', 'Needs admin');
+        store.running = null;
+        put(id, r, mode);
+        run.done++;
+      }
+    } finally {
+      run?.runner?.close();
+      run = null;
+      store.running = null;
+      save();
+    }
+  }
+
+  function stop() {
+    if (!run) return;
+    run.stop = true;
+    run.load?.cancel();
+    run.runner?.close();
+    run.runner = null;
+  }
+
+  // A test the person judged themselves.
+  function record(id, status, detail) {
+    if (!HANDS.includes(id) || !['pass', 'fail', 'none'].includes(status)) throw new Error('Unknown test');
+    put(id, d.result(status, String(detail || '').slice(0, 200), status === 'fail' ? 'Try another cable or port, then contact the warranty' : ''), 'full');
+  }
+
+  // The time still to come: what is left of this test, then a guess for each one waiting.
+  function timeLeft(mode) {
+    if (!run) return null;
+    const guess = (id) => (SECONDS[id] ? SECONDS[id][mode === 'full' ? 1 : 0] : id === 'ram' ? (mode === 'full' ? 600 : 30) : id.startsWith('drive:') && mode === 'full' ? (drives().find((x) => `drive:${x.id}` === id)?.size || 0) / 1.5e9 : id === 'files' ? 120 : 10);
+    return Math.round((run.left ?? guess(run.id || '')) + run.queue.slice(run.done + 1).reduce((n, id) => n + guess(id), 0));
+  }
+
+  let currentMode = 'quick';
+  const view = () => ({
+    rev, parts: store.parts, results: store.results, sticks: store.sticks,
+    running: run ? { id: run.id, title: run.id ? title(run.id) : 'Reading parts', share: run.share, step: run.done + 1, steps: run.total, left: run.total ? timeLeft(currentMode) : null } : null,
+    components: [...['crashes', 'cpu', 'ram', 'gpu', 'vram'], ...drives().map((x) => `drive:${x.id}`), 'files', 'cooling', 'power', 'board', 'bios', 'battery', 'network', ...HANDS].map((id) => ({ id, title: title(id), hands: HANDS.includes(id), timed: !!(SECONDS[id] || id === 'ram' || id.startsWith('drive:')) })),
+  });
+
+  return {
+    view, record, stop, reading, warnings, loadParts, title,
+    start: (ids, mode, allowNoTemp) => { currentMode = mode; return start(ids, mode, allowNoTemp); },
+    data: () => store,
+    busy: () => !!run,
+  };
+}
+module.exports = { createEngine, TITLES, HANDS, SECONDS };

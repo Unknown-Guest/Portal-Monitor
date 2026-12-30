@@ -10,6 +10,8 @@ const startup = require('../../src/core/startup');
 const taskmgr = require('../../src/core/taskmgr');
 const driver = require('../../src/core/driver');
 const { group, headline } = require('../../src/core/apps');
+const diagnose = require('../../src/core/diagnose');
+const testRunner = require('../../src/core/runner');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const exe = path.join(process.env.ProgramFiles, 'Portal Monitor', 'Portal Monitor.exe');
@@ -75,6 +77,50 @@ async function driverInstall() {
   assert.equal((await ps.run('(Get-Service PortalMonitorSensors).Status')).trim(), 'Running');
 }
 
+// The questions the tests put to Windows, and the installed test helper itself. Short runs.
+async function hardware() {
+  const json = async (script) => JSON.parse(await ps.run(script));
+  const parts = await json(diagnose.PARTS);
+  console.log(JSON.stringify(parts));
+  assert.ok(parts.cpu && diagnose.list(parts.sticks).length >= 0 && diagnose.list(parts.drives).length, 'parts not read');
+  const history = await json(diagnose.HISTORY);
+  console.log('history', JSON.stringify(diagnose.crashes(history, [])));
+  console.log('network', JSON.stringify(diagnose.network(await json(diagnose.NETWORK))));
+  assert.ok(diagnose.list(await json(diagnose.USB)).length >= 0);
+  const helper = path.join(process.env.ProgramFiles, 'Portal Monitor', 'resources', 'sensors', 'PortalMonitorSensors.exe');
+  // Both ways of starting it: as the person, and asking for admin (already held here, so no prompt).
+  for (const admin of [false, true]) {
+    const runner = await testRunner.open({ helper, admin });
+    let told = 0;
+    const cpu = await runner.send('cpu 5', () => told++);
+    console.log('cpu', JSON.stringify(cpu));
+    assert.ok(cpu.errors === 0 && cpu.rounds > 0 && told > 3, 'processor test');
+    if (admin) {
+      const ram = await runner.send('ram 512 1');
+      console.log('ram', JSON.stringify(ram));
+      assert.ok(ram.errors === 0 && ram.tested > 2e8, 'memory test');
+      const id = diagnose.list(parts.drives)[0].id;
+      const read = await runner.send(`read ${id} 256`);
+      console.log('read', JSON.stringify(read));
+      assert.ok(read.errors === 0 && read.read === 256 * 1024 * 1024 && read.total > read.read, 'drive read');
+      const health = await runner.send('health');
+      console.log('health', JSON.stringify(health));
+      assert.ok(health.drives.length, 'drive health');
+      console.log('files', JSON.stringify(diagnose.files(await runner.send('files'))));
+      console.log('dumps', JSON.stringify(await runner.send('dumps')));
+      await assert.rejects(runner.send('format 0'), /Unknown test/);
+      // Stopping part way ends the helper.
+      const long = runner.send('cpu 600');
+      await sleep(2000);
+      runner.close();
+      await assert.rejects(long, /stopped/);
+      await sleep(3000);
+      const left = await ps.run("@(Get-CimInstance Win32_Process -Filter \"Name='PortalMonitorSensors.exe'\" | Where-Object { $_.CommandLine -like '*--test*' }).Count");
+      assert.equal(left.trim(), '0', 'the test carried on after Stop');
+    } else runner.close();
+  }
+}
+
 async function shortcut() {
   assert.equal(await debuggerValue(), '');
   await taskmgr.set(exe, true);
@@ -92,7 +138,7 @@ async function shortcut() {
 (async () => {
   if (process.argv[2] === 'on') { await taskmgr.set(exe, true); assert.ok(await taskmgr.status(exe)); return; }
   if (process.argv[2] === 'gone') { assert.equal(await debuggerValue(), '', 'uninstalling left Task Manager replaced'); return; }
-  for (const part of [readings, startups, driverInstall, readings, shortcut]) {
+  for (const part of [readings, startups, hardware, driverInstall, readings, shortcut]) {
     console.log(`checking ${part.name}`);
     await part();
   }

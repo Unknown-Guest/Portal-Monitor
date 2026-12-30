@@ -1,4 +1,4 @@
-// The reading half of Portal Monitor. It only reads: nothing it is sent can make it do anything.
+// The reading half of Portal Monitor. As a service it only reads: nothing it is sent can make it do anything.
 // As a service it hands readings to the app over a local pipe; with --stdio it prints them instead.
 using System;
 using System.Collections.Generic;
@@ -31,8 +31,9 @@ namespace PortalMonitor
                 }
                 return 0;
             }
+            if (mode == "--test" && args.Length > 1) return Tests.Run(args[1]);
             if (mode == "--service") { ServiceBase.Run(new Service()); return 0; }
-            Console.Error.WriteLine("Use --stdio or --service");
+            Console.Error.WriteLine("Use --stdio, --service or --test");
             return 1;
         }
     }
