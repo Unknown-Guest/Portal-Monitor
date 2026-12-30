@@ -43,6 +43,12 @@ test('the driver installer only runs the exact file expected', () => {
   assert.ok(s.indexOf('ComputeHash') < s.indexOf('Start-Process') && s.includes('1F519A22E47187F70A1379A48CA604981C4FCF694F4E65B734AAA74A9FBA3032'));
 });
 
+test('only a known overlay shortcut is accepted', () => {
+  const { clean } = require('../src/core/settings');
+  assert.equal(clean({ overlay: { key: 'Control+Alt+O' } }).overlay.key, 'Control+Alt+O');
+  assert.equal(clean({ overlay: { key: 'A' } }).overlay.key, 'Control+Shift+O');
+});
+
 test('history records, pauses, keeps spikes and forgets old hours', () => {
   let now = 1000 * 3600000 + 1000;
   const h = new History(temp(), { hours: () => 24, now: () => now });

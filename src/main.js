@@ -2,7 +2,7 @@ const path = require('path');
 const fs = require('fs');
 const { execFile } = require('child_process');
 const electron = require('electron');
-const { Settings, HOURS } = require('./core/settings');
+const { Settings, HOURS, KEYS } = require('./core/settings');
 const { History } = require('./core/history');
 const { warnings } = require('./core/warnings');
 const { group, headline } = require('./core/apps');
@@ -17,7 +17,7 @@ const { app, BrowserWindow, ipcMain, Menu, Tray, shell, protocol, screen, global
 const hidden = process.argv.includes('--hidden');
 const loginItem = { args: ['--hidden'] };
 const page = (name) => path.join(__dirname, 'ui', name);
-const HOTKEYS = { overlay: 'Control+Shift+O', mark: 'Control+Shift+L' };
+const MARK_KEY = 'Control+Shift+L';
 // Room for every overlay line; the rest of the window is clear and lets clicks through.
 const OVERLAY = [340, 230];
 let win, tray, quitting = false;
@@ -74,7 +74,7 @@ function start() {
     return { cpu: mine.reduce((n, p) => n + p.cpu, 0), mem: mine.reduce((n, p) => n + p.mem, 0) };
   };
   const state = () => ({
-    ready: !!frame, admin: !!frame?.admin, driver: !!frame?.driver, values, apps,
+    ready: !!frame, keys: KEYS, keyTaken: !bound, admin: !!frame?.admin, driver: !!frame?.driver, values, apps,
     sensors: frame?.sensors || [], sys: frame?.sys, warnings: active, paused: history.paused, own: frame ? own() : null,
     settings: settings.data, update: updates.get(), titlebar: process.platform === 'win32',
   });
@@ -116,6 +116,8 @@ function start() {
 
   const onFrame = (f) => {
     frame = f;
+    // Taken by another program: try again now and then, in case it has since closed.
+    if (!bound && ++waited % 10 === 0) bindKey();
     apps = group(f.procs);
     values = headline(f, front());
     history.add(values, apps);
@@ -167,6 +169,24 @@ function start() {
     return endProcesses(found.processes.filter((p) => p.pid === pid));
   };
 
+  // --- the overlay's keyboard shortcut ---
+  let bound = null, waited = 0, pressed = 0;
+  const onKey = () => {
+    // Holding the keys down makes Windows repeat them, which would switch it off and straight back on.
+    const now = Date.now(), repeat = now - pressed < 700;
+    pressed = now;
+    if (repeat) return;
+    api.settings({ overlay: { on: !settings.data.overlay.on } });
+    // So the switch in Settings follows the keys.
+    send(win, 'frame', state());
+  };
+  function bindKey() {
+    const want = settings.data.overlay.key;
+    if (bound === want) return;
+    if (bound) globalShortcut.unregister(bound);
+    bound = globalShortcut.register(want, onKey) ? want : null;
+  }
+
   const exe = app.getPath('exe');
   const api = {
     state,
@@ -190,10 +210,11 @@ function start() {
       history.prune();
       if (input?.startWithWindows !== undefined && app.isPackaged) app.setLoginItemSettings({ ...loginItem, openAtLogin: settings.data.startWithWindows });
       syncOverlay();
+      bindKey();
       return settings.data;
     },
     info: async () => ({
-      ...updates.get(), historyBytes: history.size(), hours: HOURS, hotkeys: HOTKEYS,
+      ...updates.get(), historyBytes: history.size(), hours: HOURS,
       taskmgr: test ? !!test.taskmgr : process.platform === 'win32' && app.isPackaged ? await taskmgr.status(exe) : false,
     }),
     setTaskmgr: async (on) => {
@@ -240,8 +261,8 @@ function start() {
   ]));
   tray.on('click', show);
 
-  globalShortcut.register(HOTKEYS.overlay, () => api.settings({ overlay: { on: !settings.data.overlay.on } }));
-  globalShortcut.register(HOTKEYS.mark, () => history.mark());
+  bindKey();
+  globalShortcut.register(MARK_KEY, () => history.mark());
 
   app.on('before-quit', () => { quitting = true; history.flush(); feed?.stop(); overlay?.destroy(); alertBox?.destroy(); });
   win.loadFile(page('index.html')).then(() => {

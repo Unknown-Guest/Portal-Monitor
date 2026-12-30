@@ -2,6 +2,17 @@
 const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
+const { execFileSync } = require('child_process');
+
+// Presses Ctrl+Shift+O as a keyboard would. Held, it repeats the way Windows does.
+function keys(held) {
+  if (process.platform !== 'win32') return execFileSync('xdotool', ['key', 'ctrl+shift+o']);
+  const script = `Add-Type -Name K -Namespace T -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, System.UIntPtr e);'
+foreach ($k in 0x11,0x10,0x4F) { [T.K]::keybd_event($k, 0, 0, [UIntPtr]::Zero) }
+${held ? 'Start-Sleep -Milliseconds 500\nforeach ($i in 1..9) { [T.K]::keybd_event(0x4F, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40 }' : ''}
+foreach ($k in 0x4F,0x10,0x11) { [T.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero) }`;
+  execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '-'], { input: script.replace(/\n/g, '\r\n') + '\r\n' });
+}
 
 const out = path.resolve(process.env.SHOTS || 'shots');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -64,6 +75,21 @@ module.exports = async ({ app, win, api, history, test, overlay, alert }) => {
     await api.settings({ overlay: { on: true, low: true, clocks: true, power: true, vram: true }, warnUsage: 50, warnSeconds: 5, warnCpuTemp: 60 });
     await until('overlay', () => overlay()?.isVisible());
     await shot('08-overlay', overlay());
+    await press('Settings');
+    const gone = () => !overlay() || overlay().isDestroyed();
+    const switched = (on) => run(`document.querySelector('[aria-label="Overlay"]').checked === ${on}`);
+    for (const held of [false, true]) {
+      await sleep(1000);
+      keys(held);
+      await until('the shortcut to hide the overlay', gone);
+      await until('the switch to follow', () => switched(false));
+      await sleep(1000);
+      assert.ok(gone(), 'the overlay came straight back');
+      keys(false);
+      await until('the shortcut to show the overlay', () => !gone() && overlay().isVisible());
+      await until('the switch to follow back', () => switched(true));
+    }
+    console.log('shortcut hid and showed the overlay');
     await until('warning', () => alert()?.isVisible(), 40000);
     await shot('09-warning', alert());
     await press('Processes');

@@ -182,6 +182,11 @@ function select(label, options, value, onchange) {
   s.setAttribute('aria-label', label);
   return setting(label, s);
 }
+function shortcut(value, onchange) {
+  const row = select('Shortcut', state.keys.map((k) => [k, k.replace('Control', 'Ctrl')]), value, onchange);
+  if (state.keyTaken) row.insertBefore(el('b', { className: 'taken' }, 'In use'), row.lastChild);
+  return row;
+}
 function number(label, value, onchange) {
   const input = el('input', { type: 'number', value, className: 'number-input', onchange: () => onchange(Number(input.value)) });
   input.setAttribute('aria-label', label);
@@ -212,7 +217,7 @@ function settings() {
       setting('On disk', el('b', {}, bytes(info?.historyBytes))),
       setting('Delete history', button('Delete', () => ask('Delete history?', '', 'Delete', async () => { await act('clearHistory'); data = chosen = detail = null; loadInfo(); }), 'danger small'))),
     group('Overlay',
-      flip('Overlay (Ctrl+Shift+O)', o.on, (v) => overlay({ on: v })),
+      flip('Overlay', o.on, (v) => overlay({ on: v })), shortcut(o.key, (v) => overlay({ key: v })),
       flip('FPS', o.fps, (v) => overlay({ fps: v })), flip('CPU', o.cpu, (v) => overlay({ cpu: v })), flip('GPU', o.gpu, (v) => overlay({ gpu: v })),
       flip('RAM', o.ram, (v) => overlay({ ram: v })), flip('Storage', o.storage, (v) => overlay({ storage: v })),
       flip('1% low FPS', o.low, (v) => overlay({ low: v })), flip('Clock speeds', o.clocks, (v) => overlay({ clocks: v })),
@@ -272,6 +277,8 @@ function paint() {
   else if (tab === 'monitor') render();
   // Redrawn once when the driver turns up, which can be some seconds after installing it.
   else if (tab === 'settings' && !!$('#install-driver') && state.driver) render();
+  // And when the shortcut has switched the overlay, or become free or taken.
+  else if (tab === 'settings' && ($('[aria-label="Overlay"]')?.checked !== state.settings.overlay.on || !!$('.taken') !== state.keyTaken)) render();
   else if (tab === 'settings' && state.own && $('#own-cpu')) { $('#own-cpu').textContent = `${state.own.cpu.toFixed(1)}%`; $('#own-mem').textContent = bytes(state.own.mem); }
 }
 document.addEventListener('pointerdown', () => { held = true; });

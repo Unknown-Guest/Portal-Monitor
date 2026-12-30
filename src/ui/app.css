@@ -92,3 +92,4 @@ input.number-input{width:86px;min-height:36px;font-size:13px;padding:6px 8px}
   .track{grid-template-columns:64px 1fr 64px}
   .times{padding:0 74px}
 }
+.taken{color:var(--red);text-shadow:0 0 6px var(--red);font-size:11px;letter-spacing:2px;text-transform:uppercase;margin-right:10px}
