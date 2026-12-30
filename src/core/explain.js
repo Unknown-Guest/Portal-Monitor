@@ -77,6 +77,11 @@ const PARTS = {
     causes: ['Dust in the heatsinks or filters', 'A fan not spinning', 'A cooler not sitting flat, or old thermal paste', 'Poor airflow around the case'],
     steps: ['Watch that every fan spins under load.', 'Clear dust from vents, filters and heatsinks with the PC off and unplugged.', 'Give the case open space.', 'If it is still too hot, have the cooler refitted or claim the warranty.'],
   }),
+  fan: () => ({
+    what: 'A fan that has turned before stayed still while the PC was working hard. Without it, parts run hot, slow down and wear out sooner.',
+    causes: ['A failed fan', 'A loose or unplugged fan cable', 'Something blocking the blades', 'A fan you have removed since it was last seen (press Clear and test again)'],
+    steps: ['Watch the fan while the test runs.', 'With the PC off and unplugged, check its cable and that nothing touches the blades.', 'Replace the fan, or claim the warranty of the part it cools.'],
+  }),
   board: () => ({
     what: 'Windows reports a device that is not working, or the hardware logged errors.',
     causes: ['A missing or broken driver', 'A device not seated or plugged in properly', 'A fault on the motherboard'],
@@ -143,7 +148,7 @@ function explain(id, data, title) {
   if (kind === 'crashes') out = crashes(data);
   else {
     // A load test stopped by heat or a restart is about cooling or power, whichever test it was.
-    const about = /reached/.test(r.detail) ? 'cooling' : /restarted during/.test(r.detail) ? 'power' : kind === 'vram' ? 'gpu' : PARTS[kind] ? kind : 'hands';
+    const about = /^Fan stopped/.test(r.detail) ? 'fan' : /reached/.test(r.detail) ? 'cooling' : /restarted during/.test(r.detail) ? 'power' : kind === 'vram' ? 'gpu' : PARTS[kind] ? kind : 'hands';
     const base = PARTS[about](data);
     out = { ...base, found: [r.detail, ...(r.facts || [])] };
   }

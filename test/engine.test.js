@@ -153,3 +153,23 @@ test('a PC with no battery is not asked to test one', async () => {
   await e.loadParts();
   assert.ok(!e.view().components.some((c) => c.id === 'battery'));
 });
+
+test('a fan that stops under load is a fail; no fan reading is never a pass', async () => {
+  const run = async (speeds) => {
+    const { e, f } = engine();
+    const fan = (value, name = 'Fan 1') => [{ kind: 'fan', device: 'Board', name, value }];
+    e.reading(cool, fan(speeds.before));
+    f.slow = 'cpu';
+    const running = e.start(['cooling'], 'full');
+    let n = 0;
+    const feed = setInterval(() => { e.reading(cool, fan(speeds.during)); if (++n > 40) f.slow = null; }, 5);
+    await running;
+    clearInterval(feed);
+    return e.data().results.cooling;
+  };
+  const stopped = await run({ before: 900, during: 0 });
+  assert.equal(stopped.status, 'fail');
+  assert.match(stopped.detail, /Fan stopped under load/);
+  assert.equal((await run({ before: 900, during: 1400 })).status, 'pass');
+  assert.equal((await run({ before: 0, during: 0 })).status, 'none', 'an empty header counted as a fan');
+});

@@ -136,7 +136,7 @@ function start() {
     apps = group(f.procs);
     values = headline(f, front());
     history.add(values, apps);
-    engine.reading(values);
+    engine.reading(values, f.sensors || []);
     const w = warn(values, settings.data);
     active = w.active;
     if (w.fresh.length) warnBox(w.fresh);

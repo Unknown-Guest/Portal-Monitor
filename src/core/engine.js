@@ -19,7 +19,7 @@ const read = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file,
 function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.now }) {
   const file = path.join(dir, 'tests.json');
   const saved = read(file, {});
-  const store = { results: saved.results || {}, sticks: saved.sticks || {}, known: saved.known || {}, parts: saved.parts || null, history: saved.history || null, dumps: saved.dumps || [], running: saved.running || null };
+  const store = { results: saved.results || {}, sticks: saved.sticks || {}, known: saved.known || {}, fans: saved.fans || {}, parts: saved.parts || null, history: saved.history || null, dumps: saved.dumps || [], running: saved.running || null };
   // What the window says is there; assumed present until it says otherwise.
   let present = { speakers: true, microphone: true };
   let rev = 0, run = null, values = null, seen = now();
@@ -61,11 +61,27 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
 
   // ---------- temperatures ----------
   // Called once a second with the latest readings.
-  function reading(v) {
+  function reading(v, sensors = []) {
     values = v;
     seen = now();
+    const fans = sensors.filter((x) => x.kind === 'fan');
+    // A fan that has ever been seen turning is known to exist. An empty header also reads zero.
+    for (const f of fans) {
+      const key = `${f.device} \u00b7 ${f.name}`;
+      if (f.value > 0 && !store.fans[key]) { store.fans[key] = { gpu: /gpu|graphics|geforce|radeon|arc /i.test(`${f.group || ''} ${f.device} ${f.name}`) }; save(); }
+    }
     if (!run?.load) return;
     rev++;
+    for (const f of fans) {
+      const key = `${f.device} \u00b7 ${f.name}`, known = store.fans[key];
+      if (!known) continue;
+      const seenFan = (run.load.fans[key] ||= { max: 0, still: 0 });
+      seenFan.max = Math.max(seenFan.max, f.value);
+      // Graphics card fans rest until the card is warm, so they are only expected to turn when it is hot.
+      const expected = !known.gpu || v.gpuTemp >= 75;
+      seenFan.still = expected && !(f.value > 0) ? seenFan.still + 1 : 0;
+      if (seenFan.still >= 30) seenFan.stopped = true;
+    }
     for (const chip of run.load.chips) {
       const t = v[TEMP[chip]];
       if (t !== null && t !== undefined) {
@@ -117,7 +133,7 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
     if (missing.length && (mode === 'full' || !allowNoTemp)) return d.result('none', `No ${missing.join(' or ').toUpperCase()} temperature reading`, missing.includes('cpu') ? 'Install the PawnIO driver in Settings' : '');
     if (chips.includes('cpu')) await runnerFor();
     const jobs = {};
-    run.load = { chips, peak: {}, missed: {}, stopped: null, cancel: () => { if (chips.includes('cpu')) { run.runner?.close(); run.runner = null; } gpu.stop(); } };
+    run.load = { chips, peak: {}, missed: {}, fans: {}, stopped: null, cancel: () => { if (chips.includes('cpu')) { run.runner?.close(); run.runner = null; } gpu.stop(); } };
     seen = now();
     const started = now();
     const tick = setInterval(() => { watchdog(); if (run?.load && chips.length > 1) progress(Math.min(100, ((now() - started) / 10) / seconds), Math.max(0, seconds - (now() - started) / 1000)); }, 500);
@@ -130,7 +146,7 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
       }
       const done = Object.fromEntries(await Promise.all(Object.entries(jobs).map(async ([k, job]) => [k, await job])));
       if (run.load.stopped) throw new Error('stopped');
-      return judgeLoad(id, mode === 'full', done, run.load.peak);
+      return judgeLoad(id, mode === 'full', done, run.load.peak, run.load.fans);
     } catch (e) {
       // Let the other half finish failing before moving on.
       run.load.cancel();
@@ -145,17 +161,28 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
     }
   }
 
-  function judgeLoad(id, full, done, peak) {
+  function judgeCooling(full, peak, fans) {
+    const all = Object.entries(fans);
+    const stopped = all.filter(([, f]) => f.stopped).map(([name]) => name);
+    const facts = all.map(([name, f]) => `${name}: ${f.stopped ? 'stopped under load' : f.max ? `up to ${Math.round(f.max)} RPM` : 'did not turn'}`);
+    if (stopped.length) return { ...d.result('fail', `Fan stopped under load: ${stopped.join(', ')}`, 'Check that fan is spinning and plugged in'), facts, part: 'Fan' };
+    const turning = all.filter(([, f]) => f.max > 0).length;
+    if (!full || peak.cpu === undefined || peak.gpu === undefined) return { ...d.result('none', 'Not every temperature was tested in full'), facts };
+    if (!turning) return { ...d.result('none', 'Temperatures stayed under the limits. No fan speed could be read'), facts };
+    return { ...d.result('pass', `Stayed under the limits \u00b7 ${d.count(turning, 'fan')} turning`), facts };
+  }
+
+  function judgeLoad(id, full, done, peak, fans) {
     const temps = Object.entries(peak).map(([k, v]) => `${k.toUpperCase()} peak ${Math.round(v)}\u00b0C`).join(' \u00b7 ');
     const join = (r) => ({ ...r, detail: [r.detail, temps].filter(Boolean).join(' \u00b7 ') });
     if (done.cpu?.errors) return join(d.cpu(done.cpu, full));
+    if (id === 'cooling' && !done.gpu?.lost && !done.gpu?.errors) return join(judgeCooling(full, peak, fans));
     if (done.gpu?.lost) return join(d.result('fail', 'The graphics card stopped responding', 'Reinstall the graphics driver, remove any overclock'));
     if (done.gpu?.none) return join(d.result('none', done.gpu.none));
     if (done.gpu?.errors) return join(d.result('fail', d.count(done.gpu.errors, 'wrong value'), 'Remove any overclock, then contact the card\u2019s warranty'));
     if (id === 'cpu') return join(d.cpu(done.cpu, full));
     if (id === 'gpu') return join(full ? d.result('pass', 'No wrong values under load') : d.result('none', 'Short run: no wrong values'));
     if (id === 'vram') return join(d.result('none', `No errors in ${d.gb(done.gpu.bytes)}`));
-    if (id === 'cooling') return join(full && peak.cpu !== undefined && peak.gpu !== undefined ? d.result('pass', 'Stayed under the limits') : d.result('none', 'Not every temperature was tested in full'));
     const off = d.powerOffs(store.history);
     return join(d.result('none', `No restart under load. Software cannot pass a power supply${off ? ` \u00b7 ${d.count(off, 'sudden power-off')} in 30 days` : ''}`, off ? 'Check power cables and the power supply' : ''));
   }
@@ -274,7 +301,7 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
   // Forget what was found, for a fresh start after a repair.
   function clear() {
     if (run) throw new Error('A test is already running');
-    Object.assign(store, { results: {}, sticks: {}, known: {}, history: null, dumps: [] });
+    Object.assign(store, { results: {}, sticks: {}, known: {}, fans: {}, history: null, dumps: [] });
     save();
   }
 
