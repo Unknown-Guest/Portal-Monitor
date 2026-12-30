@@ -112,11 +112,11 @@ function crashes(history, dumps) {
     history.disk && count(history.disk, 'drive error')].filter(Boolean).join(' \u00b7 ');
   if (!found.length && !hardware && !off && !history.disk) return result('pass', 'Nothing logged in 30 days');
   // Several different codes usually point at memory or the processor rather than one driver.
-  if (new Set(found.map((c) => c.code)).size >= 3) return result('fail', detail, 'Different stop codes: test the RAM, one stick at a time');
-  if (hardware) return result('fail', detail, 'Reset BIOS to defaults, check cooling');
-  if (found.length) return result('fail', detail, `${found[0].part}: ${found[0].next}`);
-  if (history.disk) return result('fail', detail, 'Back up, then test the drive');
-  return result('fail', detail, 'Check power cables and the power supply');
+  if (new Set(found.map((c) => c.code)).size >= 3) return { ...result('fail', detail, 'Different stop codes: test the RAM, one stick at a time'), part: 'RAM' };
+  if (hardware) return { ...result('fail', detail, 'Reset BIOS to defaults, check cooling'), part: 'CPU, motherboard or power' };
+  if (found.length) return { ...result('fail', detail, `${found[0].part}: ${found[0].next}`), part: found[0].part };
+  if (history.disk) return { ...result('fail', detail, 'Back up, then test the drive'), part: 'Drive' };
+  return { ...result('fail', detail, 'Check power cables and the power supply'), part: 'Power' };
 }
 
 function board(parts, history) {
@@ -179,4 +179,38 @@ function ram(answer) {
   return result('none', `No errors in ${gb(answer.tested)} of ${gb(answer.total)}`);
 }
 
-module.exports = { PARTS, HISTORY, NETWORK, BATTERY, USB, STOPS, stop, list, result, count, gb, crashList, powerOffs, crashes, board, bios, battery, network, drive, files, cpu, ram };
+// One answer out of all the results: what is most likely at fault and what to do first.
+// A part that failed its own test counts for more than what the crash log suggests.
+const ORDER = ['drive', 'ram', 'cpu', 'vram', 'gpu', 'cooling', 'power', 'files', 'board', 'battery', 'network'];
+function verdict(components, results) {
+  const tally = { pass: 0, fail: 0, none: 0 };
+  for (const c of components) tally[results[c.id]?.status || 'none']++;
+  if (!components.some((c) => results[c.id])) return null;
+  const rank = (c) => { const i = ORDER.indexOf(c.id.split(':')[0]); return i < 0 ? ORDER.length : i; };
+  const failed = components.filter((c) => results[c.id]?.status === 'fail');
+  const own = failed.filter((c) => c.id !== 'crashes').sort((a, b) => rank(a) - rank(b));
+  const log = failed.find((c) => c.id === 'crashes');
+  const first = own[0] || log;
+  if (!first) return { ...tally, part: null, next: tally.none ? 'Run a full check' : '' };
+  return { ...tally, part: first.id === 'crashes' ? results.crashes.part || 'Unknown' : first.title, next: results[first.id].next,
+    also: own.slice(1).map((c) => c.title), suspected: first.id === 'crashes' };
+}
+
+// Which stick to try by itself next, once there is a reason to suspect the memory.
+function stickGuide(known, alone, fitted, results) {
+  const serials = Object.keys(known);
+  const suspect = results.ram?.status === 'fail' || results.crashes?.part === 'RAM' || Object.keys(alone).length > 0;
+  if (serials.length < 2 || !suspect) return null;
+  const sticks = serials.map((serial) => ({ serial, ...known[serial], fitted: fitted.includes(serial), alone: alone[serial] || null }));
+  const single = fitted.length === 1 ? sticks.find((s) => s.serial === fitted[0]) : null;
+  // A short run is not enough to clear a stick.
+  const done = (s) => s.alone && (s.alone.status === 'fail' || s.alone.mode === 'full');
+  const waiting = sticks.filter((s) => !done(s));
+  const faulty = sticks.filter((s) => s.alone?.status === 'fail').map((s) => s.serial);
+  let step = null;
+  if (single && !done(single)) step = { test: true, serial: single.serial };
+  else if (waiting.length) step = { test: false, serial: waiting[0].serial };
+  return { sticks, faulty, step };
+}
+
+module.exports = { verdict, stickGuide, PARTS, HISTORY, NETWORK, BATTERY, USB, STOPS, stop, list, result, count, gb, crashList, powerOffs, crashes, board, bios, battery, network, drive, files, cpu, ram };

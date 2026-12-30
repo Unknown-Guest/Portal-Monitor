@@ -120,3 +120,16 @@ input.number-input{width:86px;min-height:36px;font-size:13px;padding:6px 8px}
 .pad{display:flex;flex-wrap:wrap;gap:8px;padding:30px 10px;border:1px solid var(--white)}
 .pad span{min-width:80px}
 .plugged{min-height:90px;max-height:220px;overflow:auto}
+
+button small{display:block;margin-top:3px;font-size:9px;letter-spacing:1px;opacity:.85;text-transform:none;font-weight:400}
+.runs button{min-width:74px}
+.card.verdicts{gap:8px;padding:16px}
+.card.verdicts.fail{border-color:var(--red);box-shadow:0 0 12px var(--red)}
+.card.verdicts strong{font-size:28px;letter-spacing:2px;text-transform:uppercase}
+.card.verdicts.fail strong{color:var(--red)}
+.card .next{font-size:12px;letter-spacing:2px;text-transform:uppercase}
+.card .next.bad{color:var(--red)}
+.step{display:flex;padding:8px 0 2px;font-size:12px;letter-spacing:2px;text-transform:uppercase}
+.temps{display:flex;gap:24px;color:#aaa}
+.temps .hot{color:var(--red)}
+h2.group{margin:18px 0 4px;font-size:11px;letter-spacing:4px;text-transform:uppercase;color:#888}

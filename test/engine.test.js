@@ -81,3 +81,41 @@ test('the report escapes what it is given and can hide serials', () => {
   assert.ok(report(data, [], {}).includes('SER123'));
   assert.ok(!report(data, [], { hideSerials: true }).includes('SER123'));
 });
+
+test('the verdict names what failed its own test before what the crash log suggests', () => {
+  const parts = [{ id: 'crashes', title: 'Crash history' }, { id: 'ram', title: 'RAM' }, { id: 'drive:0', title: 'Drive 0' }];
+  assert.equal(d.verdict(parts, {}), null);
+  const log = { status: 'fail', next: 'n', part: 'RAM or driver' };
+  assert.deepEqual([d.verdict(parts, { crashes: log }).part, d.verdict(parts, { crashes: log }).suspected], ['RAM or driver', true]);
+  const both = d.verdict(parts, { crashes: log, ram: { status: 'fail', next: 'r' }, 'drive:0': { status: 'fail', next: 'back up' } });
+  assert.deepEqual([both.part, both.next, both.also, both.fail], ['Drive 0', 'back up', ['RAM'], 3]);
+  assert.equal(d.verdict(parts, { ram: { status: 'none' } }).part, null);
+});
+
+test('the stick guide walks through each stick and keeps a failure', async () => {
+  const f = fake();
+  const all = JSON.parse(await f.ask(d.PARTS));
+  let fitted = all.sticks, errors = 5;
+  const { e } = engine({
+    ask: async (s) => (s === d.PARTS ? JSON.stringify({ ...all, sticks: fitted }) : f.ask(s)),
+    openRunner: async () => ({ send: async () => ({ done: true, errors, tested: 1e9, total: 2e9 }), close() {} }),
+  });
+  await e.start(['ram'], 'full');
+  assert.deepEqual(e.view().guide.step, { test: false, serial: 'AB12CD34' });
+  fitted = [all.sticks[0]];
+  await e.loadParts();
+  assert.deepEqual(e.view().guide.step, { test: true, serial: 'AB12CD34' });
+  await e.start(['ram'], 'full');
+  errors = 0;
+  await e.start(['ram'], 'quick');
+  const guide = e.view().guide;
+  assert.deepEqual(guide.faulty, ['AB12CD34']);
+  assert.deepEqual(guide.step, { test: false, serial: 'AB12CD35' });
+  e.clear();
+  assert.equal(e.view().guide, null);
+});
+
+test('the temperature limits can only be lowered', () => {
+  const { clean } = require('../src/core/settings');
+  assert.deepEqual([clean({ testCpuMax: 200, testGpuMax: 200 }).testCpuMax, clean({ testGpuMax: 200 }).testGpuMax, clean({ testCpuMax: 80 }).testCpuMax], [95, 90, 80]);
+});

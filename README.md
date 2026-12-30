@@ -25,7 +25,7 @@ History stays on the PC. The only downloads are app updates from this repository
 
 The **Test** tab runs a quick check, a full check, or one component at a time. A result is Pass only when the
 whole of that test ran; anything partly tested says Not tested. Drives are only ever read. Load tests stop at
-95 °C (processor) or 90 °C (graphics card), and when Stop is pressed or the app closes.
+95 °C (processor) or 90 °C (graphics card), or lower if set in Settings, and when Stop is pressed or the app closes.
 
 The tests run in a second copy of the helper, which asks for admin only for drives, the file system and crash
 dumps. It takes a few fixed commands and nothing else.

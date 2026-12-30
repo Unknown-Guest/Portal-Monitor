@@ -28,32 +28,77 @@ function detailsOf(c) {
 
 function testRow(c) {
   const t = state.test, r = t.results[c.id], busy = !!t.running, now = t.running?.id === c.id;
-  const run = (label, mode) => { const b = button(label, () => (c.hands ? HANDS_ON[c.id]() : begin([c.id], mode)), 'small'); b.disabled = busy; b.setAttribute('aria-label', `${label} ${c.title}`); return b; };
-  const sticks = c.id === 'ram' ? Object.entries(t.sticks).map(([serial, s]) => el('small', { className: s.status === 'fail' ? 'bad' : '' }, `Alone: ${serial} \u00b7 ${s.detail}`)) : [];
+  const run = (label, mode) => {
+    const b = button(label, () => (c.hands ? HANDS_ON[c.id]() : begin([c.id], mode)), 'small');
+    b.disabled = busy;
+    b.setAttribute('aria-label', `${label} ${c.title}`);
+    if (c.times) b.append(el('small', {}, span(c.times[mode === 'full' ? 1 : 0])));
+    return b;
+  };
   return el('div', { className: `item test ${r?.status || 'none'}` },
     el('b', { className: 'verdict' }, now ? 'Testing' : RESULT[r?.status || 'none']),
     el('span', { className: 'grow' }, c.title,
-      el('small', {}, detailsOf(c)), r ? el('small', { className: 'found' }, r.detail) : null, r?.next ? el('small', { className: 'next' }, r.next) : null, sticks),
+      el('small', {}, detailsOf(c)), r ? el('small', { className: 'found' }, r.detail) : null, r?.next ? el('small', { className: 'next' }, r.next) : null),
     el('span', { className: 'runs' }, c.timed ? [run('Quick', 'quick'), run('Full', 'full')] : run('Test', 'full')));
+}
+
+function verdictCard(v) {
+  if (!v) return null;
+  const tally = [v.fail ? `${v.fail} failed` : null, `${v.pass} passed`, `${v.none} not tested`].filter(Boolean).join(' \u00b7 ');
+  return el('div', { className: `card verdicts${v.part ? ' fail' : ''}` },
+    el('h2', {}, v.part ? (v.suspected ? 'Suspected fault' : 'Likely fault') : 'No fault found'),
+    v.part ? el('strong', {}, v.part) : null,
+    v.next ? el('b', { className: 'next' }, v.next) : null,
+    v.also?.length ? el('span', { className: 'detail' }, `Also failed: ${v.also.join(', ')}`) : null,
+    el('span', { className: 'detail' }, tally));
+}
+
+// The sticks, each to be tried by itself.
+function guideCard(g, busy) {
+  if (!g) return null;
+  const word = (a) => (!a ? 'Not tested' : a.status === 'fail' ? 'Fail' : a.mode === 'full' ? 'No errors' : 'Short run');
+  const rows = g.sticks.map((s) => el('div', { className: `item test ${s.alone?.status === 'fail' ? 'fail' : 'none'}` },
+    el('b', { className: 'verdict' }, word(s.alone)),
+    el('span', { className: 'grow' }, `${s.part} ${s.serial}`, el('small', {}, [s.slot, s.size ? bytes(s.size) : null, s.fitted ? 'Fitted' : 'Not fitted'].filter(Boolean).join(' \u00b7 ')))));
+  let step = null;
+  if (g.step?.test) {
+    const b = button('Test this stick', () => begin(['ram'], 'full'), 'primary');
+    b.disabled = busy;
+    step = el('div', { className: 'row step' }, b);
+  } else if (g.step) step = el('div', { className: 'row step' }, el('b', {}, `Shut down, fit only ${g.step.serial}`));
+  return el('div', { className: 'card' }, el('h2', {}, 'RAM sticks, one at a time'),
+    g.faulty.length ? el('b', { className: 'next bad' }, `Replace ${g.faulty.join(', ')}`) : null, el('div', {}, rows), step);
+}
+
+function runningCard(running) {
+  const fill = el('i', {});
+  fill.style.width = `${running.steps ? (100 * (running.step - 1 + (running.share || 0) / 100)) / running.steps : 0}%`;
+  const temps = running.temps.map((x) => el('span', { className: x.now !== null && x.now >= x.max - 5 ? 'hot' : '' }, `${x.chip.toUpperCase()} ${x.now === null ? '\u2014' : temp(x.now)} / ${temp(x.max)}`));
+  return el('div', { className: 'card running' },
+    el('div', { className: 'row' }, el('span', { className: 'grow' }, `${running.title}${running.steps ? ` \u00b7 ${running.step} of ${running.steps}` : ''}`), el('b', {}, running.left === null ? '' : `${span(running.left)} left`)),
+    el('div', { className: 'bar' }, fill), temps.length ? el('div', { className: 'row temps' }, temps) : null);
 }
 
 function testPage() {
   const t = state.test;
   drawn = t.rev;
   const running = t.running;
-  const start = (label, mode, className) => { const b = button(label, () => begin(null, mode), className); b.disabled = !!running; return b; };
+  const start = (label, mode, className) => {
+    const b = button(label, () => begin(null, mode), className);
+    b.disabled = !!running;
+    b.append(el('small', {}, span(t.totals[mode])));
+    return b;
+  };
+  const clear = button('Clear', () => ask('Clear all results?', '', 'Clear', () => act('testClear')));
+  clear.disabled = !!running;
   const tools = el('div', { className: 'tools' }, start('Quick check', 'quick', 'primary'), start('Full check', 'full'),
     running ? button('Stop', () => act('testStop'), 'danger') : null, el('span', { className: 'grow' }),
     el('label', { className: 'hide' }, 'Hide serials', toggle(hideSerials, (v) => { hideSerials = v; }, 'Hide serials')),
-    button('Save report', () => act('testReport', hideSerials)));
-  let bar = null;
-  if (running) {
-    const fill = el('i', {});
-    fill.style.width = `${running.steps ? (100 * (running.step - 1 + (running.share || 0) / 100)) / running.steps : 0}%`;
-    bar = el('div', { className: 'card running' }, el('div', { className: 'row' }, el('span', { className: 'grow' }, `${running.title}${running.steps ? ` \u00b7 ${running.step} of ${running.steps}` : ''}`), el('b', {}, running.left === null ? '' : `${span(running.left)} left`)), el('div', { className: 'bar' }, fill));
-  }
+    clear, button('Save report', () => act('testReport', hideSerials)));
   const atRisk = t.components.some((c) => (c.id.startsWith('drive:') || c.id === 'ram') && t.results[c.id]?.status === 'fail');
-  return [tools, bar, atRisk ? el('div', { className: 'banner' }, 'Back up your files now') : null, el('div', { className: 'rows' }, t.components.map(testRow))];
+  const groups = ['History', 'Hardware', 'Hands-on'].map((g) => [el('h2', { className: 'group' }, g), el('div', { className: 'rows' }, t.components.filter((c) => c.group === g).map(testRow))]);
+  return [tools, running ? runningCard(running) : null, atRisk ? el('div', { className: 'banner' }, 'Back up your files now') : null,
+    verdictCard(t.verdict), guideCard(t.guide, !!running), ...groups.flat()];
 }
 
 // ---------- hands-on tests ----------

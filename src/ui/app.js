@@ -230,6 +230,8 @@ function settings() {
       number('CPU \u00b0C', s.warnCpuTemp, (v) => save({ warnCpuTemp: v })), number('GPU \u00b0C', s.warnGpuTemp, (v) => save({ warnGpuTemp: v })),
       number('Drive \u00b0C', s.warnDriveTemp, (v) => save({ warnDriveTemp: v })), number('Usage %', s.warnUsage, (v) => save({ warnUsage: v })),
       number('Usage seconds', s.warnSeconds, (v) => save({ warnSeconds: v }))),
+    group('Tests',
+      number('Stop at CPU \u00b0C', s.testCpuMax, (v) => save({ testCpuMax: v })), number('Stop at GPU \u00b0C', s.testGpuMax, (v) => save({ testGpuMax: v }))),
     group('Portal Monitor',
       setting('CPU', el('b', { id: 'own-cpu' }, state.own ? `${state.own.cpu.toFixed(1)}%` : '\u2014')),
       setting('RAM', el('b', { id: 'own-mem' }, state.own ? bytes(state.own.mem) : '\u2014')),

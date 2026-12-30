@@ -25,7 +25,7 @@ module.exports = async ({ app, win, api, history, test, overlay, alert }) => {
   const run = (js) => win.webContents.executeJavaScript(js);
   win.webContents.backgroundThrottling = false;
   const shot = async (name, w = win) => { await sleep(900); fs.writeFileSync(path.join(out, `${name}.png`), (await w.webContents.capturePage()).toPNG()); };
-  const press = (text) => run(`[...document.querySelectorAll('button')].find((b) => b.textContent === ${JSON.stringify(text)}).click()`);
+  const press = (text) => run(`[...document.querySelectorAll('button')].find((b) => (b.querySelector('small') ? b.firstChild.textContent : b.textContent) === ${JSON.stringify(text)}).click()`);
   const rowButton = (name) => `[...document.querySelectorAll('#live .proc')].find((r) => r.querySelector('.name').textContent === ${JSON.stringify(name)}).querySelector('button.danger')`;
   const errors = [];
   win.webContents.on('console-message', (e) => { if (e.level === 'error' && !/Failed to load resource/.test(e.message)) errors.push(e.message); });
@@ -86,6 +86,8 @@ module.exports = async ({ app, win, api, history, test, overlay, alert }) => {
     assert.equal(await verdict('CPU'), 'Not tested', 'a short run passed the processor');
     assert.equal(await verdict('Crash history'), 'Fail');
     await shot('14-results');
+    assert.ok(await run('document.querySelector(".verdicts strong").textContent === "RAM"'), 'the verdict does not name the RAM');
+    assert.ok(await run('document.body.textContent.includes("Shut down, fit only AB12CD34")'), 'no stick guide');
     await only('Full', 'CPU');
     await until('the processor test to pass', async () => (await idle()) && (await verdict('CPU')) === 'Pass');
     await only('Full', 'Drive 0');
@@ -110,7 +112,7 @@ module.exports = async ({ app, win, api, history, test, overlay, alert }) => {
     const html = fs.readFileSync(saved, 'utf8');
     assert.ok(html.includes('MEMORY_MANAGEMENT') && !html.includes('AB12CD34') && !html.includes('E1000123'), 'the report is wrong');
     await press('Settings');
-    await until('settings', () => run('document.querySelectorAll(".columns .card").length === 5'));
+    await until('settings', () => run('document.querySelectorAll(".columns .card").length === 6'));
     await shot('07-settings');
     await press('Install');
     await until('driver', () => run(`document.querySelector('#main').textContent.includes('Installed')`));

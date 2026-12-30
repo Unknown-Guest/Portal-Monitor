@@ -78,8 +78,8 @@ function start() {
     openRunner: test ? test.runner : (admin) => testRunner.open({ helper: helperPath(), admin }),
     ask: test ? test.ask : ps.run,
     gpu: test ? test.gpu : gpuTest({ BrowserWindow, ipcMain }),
-    // Fixed ceilings for the load tests.
-    limits: () => ({ cpu: 95, gpu: 90 }),
+    // Ceilings for the load tests. They can only be set lower than 95 and 90.
+    limits: () => ({ cpu: settings.data.testCpuMax, gpu: settings.data.testGpuMax }),
     bootTime: () => Date.now() - os.uptime() * 1000,
   });
 
@@ -251,6 +251,7 @@ function start() {
         .catch((e) => send(win, 'problem', e.message)).finally(() => send(win, 'frame', state()));
     },
     testStop: () => engine.stop(),
+    testClear: () => engine.clear(),
     testRecord: (id, status, detail) => engine.record(String(id), String(status), detail),
     testUsb: async () => diagnose.list(JSON.parse(await (test ? test.ask : ps.run)(diagnose.USB))),
     testReport: async (hideSerials) => {

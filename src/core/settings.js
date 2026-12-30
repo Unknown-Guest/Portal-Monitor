@@ -7,10 +7,11 @@ const KEYS = ['Control+Shift+O', 'Control+Alt+O', 'Control+Shift+F9', 'Control+S
 const DEFAULTS = {
   startWithWindows: false, keepRecording: false, hours: 24, fahrenheit: false,
   warn: true, warnCpuTemp: 90, warnGpuTemp: 85, warnDriveTemp: 70, warnUsage: 95, warnSeconds: 60,
+  testCpuMax: 95, testGpuMax: 90,
   overlay: { on: false, fps: true, cpu: true, gpu: true, ram: true, storage: true, storageShows: 'temp', low: false, clocks: false, power: false, vram: false, corner: 'top-left', opacity: 85, key: KEYS[0] },
 };
 const HOURS = [1, 6, 12, 24, 72, 168, 336, 720];
-const RANGE = { warnCpuTemp: [40, 110], warnGpuTemp: [40, 110], warnDriveTemp: [30, 100], warnUsage: [50, 100], warnSeconds: [5, 600] };
+const RANGE = { warnCpuTemp: [40, 110], warnGpuTemp: [40, 110], warnDriveTemp: [30, 100], warnUsage: [50, 100], warnSeconds: [5, 600], testCpuMax: [60, 95], testGpuMax: [60, 90] };
 const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 
 function clean(input, base = DEFAULTS) {

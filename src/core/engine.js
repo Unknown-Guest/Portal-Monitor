@@ -18,7 +18,7 @@ const read = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file,
 function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.now }) {
   const file = path.join(dir, 'tests.json');
   const saved = read(file, {});
-  const store = { results: saved.results || {}, sticks: saved.sticks || {}, parts: saved.parts || null, history: saved.history || null, dumps: saved.dumps || [], running: saved.running || null };
+  const store = { results: saved.results || {}, sticks: saved.sticks || {}, known: saved.known || {}, parts: saved.parts || null, history: saved.history || null, dumps: saved.dumps || [], running: saved.running || null };
   let rev = 0, run = null, values = null, seen = now();
 
   const save = () => {
@@ -44,8 +44,14 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
   const plan = (mode) => ['crashes', 'board', 'bios', ...drives().map((x) => `drive:${x.id}`), 'network', ...(store.parts?.battery ? ['battery'] : []),
     'cpu', 'ram', 'gpu', 'vram', ...(mode === 'full' ? ['files', 'cooling', 'power'] : [])];
 
+  // Some boards report no serial, or a row of zeros.
+  const usable = (serial) => !!serial && !/^(none|unknown|0+)$/i.test(serial);
+
   async function loadParts() {
     store.parts = JSON.parse(await ask(d.PARTS));
+    // Sticks are remembered while others are taken out to be tried one at a time.
+    const sticks = d.list(store.parts.sticks);
+    for (const s of sticks) if (usable(s.serial)) store.known[s.serial] = { slot: s.slot, part: s.part, size: s.size };
     save();
     return store.parts;
   }
@@ -56,6 +62,7 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
     values = v;
     seen = now();
     if (!run?.load) return;
+    rev++;
     for (const chip of run.load.chips) {
       const t = v[TEMP[chip]];
       if (t !== null && t !== undefined) {
@@ -166,7 +173,10 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
       const r = d.ram(await command(mode === 'full' ? 'ram 0 2' : 'ram 2048 1'));
       // With one stick fitted, the result belongs to that stick.
       const sticks = d.list(store.parts?.sticks);
-      if (sticks.length === 1 && sticks[0].serial) store.sticks[sticks[0].serial] = { slot: sticks[0].slot, part: sticks[0].part, status: r.status, detail: r.detail, at: now() };
+      // A stick that has failed stays failed, however a later run goes.
+      if (sticks.length === 1 && usable(sticks[0].serial) && !(store.sticks[sticks[0].serial]?.status === 'fail' && r.status !== 'fail')) {
+        store.sticks[sticks[0].serial] = { slot: sticks[0].slot, part: sticks[0].part, status: r.status, detail: r.detail, mode, at: now() };
+      }
       return r;
     }
     if (run.admin) await runnerFor();
@@ -224,22 +234,41 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
     put(id, d.result(status, String(detail || '').slice(0, 200), status === 'fail' ? 'Try another cable or port, then contact the warranty' : ''), 'full');
   }
 
+  const guess = (id, mode) => (SECONDS[id] ? SECONDS[id][mode === 'full' ? 1 : 0] : id === 'ram' ? (mode === 'full' ? 600 : 30) : id.startsWith('drive:') && mode === 'full' ? (drives().find((x) => `drive:${x.id}` === id)?.size || 0) / 1.5e9 : id === 'files' ? 360 : 10);
+  const total = (mode) => Math.round(plan(mode).reduce((n, id) => n + guess(id, mode), 0));
+
   // The time still to come: what is left of this test, then a guess for each one waiting.
   function timeLeft(mode) {
     if (!run) return null;
-    const guess = (id) => (SECONDS[id] ? SECONDS[id][mode === 'full' ? 1 : 0] : id === 'ram' ? (mode === 'full' ? 600 : 30) : id.startsWith('drive:') && mode === 'full' ? (drives().find((x) => `drive:${x.id}` === id)?.size || 0) / 1.5e9 : id === 'files' ? 360 : 10);
-    return Math.round((run.left ?? guess(run.id || '')) + run.queue.slice(run.done + 1).reduce((n, id) => n + guess(id), 0));
+    return Math.round((run.left ?? guess(run.id || '', mode)) + run.queue.slice(run.done + 1).reduce((n, id) => n + guess(id, mode), 0));
   }
 
   let currentMode = 'quick';
-  const view = () => ({
-    rev, parts: store.parts, results: store.results, sticks: store.sticks,
-    running: run ? { id: run.id, title: run.id ? title(run.id) : 'Reading parts', share: run.share, step: run.done + 1, steps: run.total, left: run.total ? timeLeft(currentMode) : null } : null,
-    components: [...['crashes', 'cpu', 'ram', 'gpu', 'vram'], ...drives().map((x) => `drive:${x.id}`), 'files', 'cooling', 'power', 'board', 'bios', 'battery', 'network', ...HANDS].map((id) => ({ id, title: title(id), hands: HANDS.includes(id), timed: !!(SECONDS[id] || id === 'ram' || id.startsWith('drive:')) })),
-  });
+  const temps = () => (run?.load ? run.load.chips.map((chip) => ({ chip, now: values?.[TEMP[chip]] ?? null, max: limits()[chip] })) : []);
+  const view = () => {
+    const components = [...['crashes', 'cpu', 'ram', 'gpu', 'vram'], ...drives().map((x) => `drive:${x.id}`), 'files', 'cooling', 'power', 'board', 'bios', 'battery', 'network', ...HANDS].map((id) => {
+      const timed = !!(SECONDS[id] || id === 'ram' || id.startsWith('drive:'));
+      const times = timed ? [guess(id, 'quick'), guess(id, 'full')] : null;
+      return { id, title: title(id), hands: HANDS.includes(id), timed, times, group: HANDS.includes(id) ? 'Hands-on' : id === 'crashes' ? 'History' : 'Hardware' };
+    });
+    const fitted = d.list(store.parts?.sticks).map((s) => s.serial);
+    return {
+      rev, parts: store.parts, results: store.results, sticks: store.sticks, components,
+      verdict: d.verdict(components, store.results), guide: d.stickGuide(store.known, store.sticks, fitted, store.results),
+      totals: { quick: total('quick'), full: total('full') },
+      running: run ? { id: run.id, title: run.id ? title(run.id) : 'Reading parts', share: run.share, step: run.done + 1, steps: run.total, left: run.total ? timeLeft(currentMode) : null, temps: temps() } : null,
+    };
+  };
+
+  // Forget what was found, for a fresh start after a repair.
+  function clear() {
+    if (run) throw new Error('A test is already running');
+    Object.assign(store, { results: {}, sticks: {}, known: {}, history: null, dumps: [] });
+    save();
+  }
 
   return {
-    view, record, stop, reading, warnings, loadParts, title,
+    view, record, clear, stop, reading, warnings, loadParts, title,
     start: (ids, mode, allowNoTemp) => { currentMode = mode; return start(ids, mode, allowNoTemp); },
     data: () => store,
     busy: () => !!run,
