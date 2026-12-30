@@ -252,6 +252,7 @@ function start() {
     },
     testStop: () => engine.stop(),
     testClear: () => engine.clear(),
+    testDevices: (found) => engine.devices(found),
     testRecord: (id, status, detail) => engine.record(String(id), String(status), detail),
     testUsb: async () => diagnose.list(JSON.parse(await (test ? test.ask : ps.run)(diagnose.USB))),
     testReport: async (hideSerials) => {

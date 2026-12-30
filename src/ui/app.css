@@ -116,9 +116,17 @@ input.number-input{width:86px;min-height:36px;font-size:13px;padding:6px 8px}
 .keys{display:flex;flex-direction:column;gap:4px}
 .keys div{display:flex;gap:4px}
 .keys span,.pad span{flex:1;border:1px solid var(--line);font-size:9px;text-align:center;padding:9px 1px;text-transform:uppercase;color:#888;overflow:hidden}
+.keys span{cursor:pointer}
 .keys span.on,.pad span.on{border-color:var(--white);color:var(--white);box-shadow:0 0 8px var(--white)}
-.pad{display:flex;flex-wrap:wrap;gap:8px;padding:30px 10px;border:1px solid var(--white)}
-.pad span{min-width:80px}
+.keys span.gone{border-style:dashed;color:#444;text-decoration:line-through}
+.pad{display:flex;flex-direction:column;gap:10px}
+.pad canvas{width:100%;border:1px solid var(--white);cursor:crosshair}
+.pad div{display:flex;flex-wrap:wrap;gap:8px}
+.pad span{min-width:100px}
+.pad span.extra{border-style:dashed}
+.pick{display:flex;align-items:center;gap:12px;margin:6px 0 10px;font-size:10px;letter-spacing:2px;text-transform:uppercase;color:#aaa}
+.count{min-height:18px;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#ccc}
+.plugged .fresh b{color:var(--white);text-shadow:0 0 6px var(--white)}
 .plugged{min-height:90px;max-height:220px;overflow:auto}
 
 button small{display:block;margin-top:3px;font-size:9px;letter-spacing:1px;opacity:.85;text-transform:none;font-weight:400}

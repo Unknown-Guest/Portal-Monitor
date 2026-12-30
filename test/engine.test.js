@@ -140,3 +140,16 @@ test('every stop code has a plain meaning, and heat is explained as cooling', ()
   assert.match(explain('cpu', data, 'CPU').what, /temperature reached its limit/);
   assert.equal(explain('cpu', { results: { cpu: { status: 'none' } } }, 'CPU'), null);
 });
+
+test('nothing is listed that the PC does not have', () => {
+  const { e } = engine();
+  const ids = () => e.view().components.map((c) => c.id);
+  e.devices({ speakers: true, microphone: false });
+  assert.ok(ids().includes('speakers') && !ids().includes('microphone'));
+});
+
+test('a PC with no battery is not asked to test one', async () => {
+  const { e } = engine();
+  await e.loadParts();
+  assert.ok(!e.view().components.some((c) => c.id === 'battery'));
+});

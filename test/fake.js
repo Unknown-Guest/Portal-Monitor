@@ -5,7 +5,7 @@ module.exports = () => {
   const wave = (base, size, period) => base + size * Math.sin(n / period) + (n % 7);
   const make = (pid, name, cpu, mem, gpu, extra = {}) => ({ pid, parent: 4, name, path: `C:\\Apps\\${name}`, cpu, mem: mem * M, gpu, disk: cpu * 40000, net: cpu * 9000, ...extra });
   const fake = {
-    foreground: 4100, taskmgr: false, driver: false,
+    foreground: 4100, looks: 0, taskmgr: false, driver: false,
     startup: [['OneDrive', true, false], ['Steam', true, false], ['Spotify', false, false], ['Audio Service', true, true]].map(([name, on, everyone], id) => ({ id, name, on, everyone, path: '' })),
     end: (pids) => pids.forEach((p) => gone.add(p)),
     // The tests, over the same made-up PC.
@@ -18,7 +18,11 @@ module.exports = () => {
         drives: [{ id: 0, model: 'Example SSD 2TB', serial: 'E1000123', size: 2e12, type: 'SSD', bus: 'NVMe', health: 'Healthy' }], faults: [], battery: false });
       if (is('HISTORY')) return JSON.stringify({ crashes: [{ time: t - 5 * hour, text: '0x0000001a (0x1, 0x2, 0x3, 0x4)' }, { time: t - 30 * hour, text: '0x00000050 (0x1, 0x2, 0x3, 0x4)' }, { time: t - 80 * hour, text: '0x0000012b (0x1, 0x2, 0x3, 0x4)' }], power: [], whea: [], disk: 0, memory: [], updates: [{ time: t - 90 * hour, name: 'Example display driver 32.0' }] });
       if (is('NETWORK')) return JSON.stringify({ adapters: [{ name: 'Example Wi-Fi', up: true, speed: '866.7 Mbps' }], router: true });
-      if (is('USB')) return JSON.stringify([{ id: 'USB\\ROOT', name: 'USB Root Hub' }]);
+      if (is('USB')) {
+        const here = [{ id: 'USB\\VID_1\\A', name: 'Example Mouse', port: 'Port 1, hub 1' }];
+        if (++fake.looks > 1) here.push({ id: 'USB\\VID_2\\B', name: 'Example Drive', port: 'Port 3, hub 1' });
+        return JSON.stringify(here);
+      }
       return '{}';
     },
     runner: async () => {

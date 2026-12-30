@@ -18,7 +18,7 @@ if (-not $video.Count) { $video = @(& $cim Win32_VideoController | ForEach-Objec
   sticks = @(& $cim Win32_PhysicalMemory | ForEach-Object { [pscustomobject]@{ slot = "$($_.DeviceLocator) $($_.BankLabel)".Trim(); size = $_.Capacity; maker = "$($_.Manufacturer)".Trim(); part = "$($_.PartNumber)".Trim(); serial = "$($_.SerialNumber)".Trim(); speed = $_.ConfiguredClockSpeed; rated = $_.Speed } })
   gpus = $video
   drives = @(Get-PhysicalDisk -ErrorAction SilentlyContinue | Sort-Object { [int]$_.DeviceId } | ForEach-Object { [pscustomobject]@{ id = [int]$_.DeviceId; model = $_.FriendlyName; serial = "$($_.SerialNumber)".Trim(); size = $_.Size; type = "$($_.MediaType)"; bus = "$($_.BusType)"; health = "$($_.HealthStatus)" } })
-  faults = @(& $cim Win32_PnPEntity | Where-Object { $_.ConfigManagerErrorCode -and $_.ConfigManagerErrorCode -ne 22 } | ForEach-Object { [pscustomobject]@{ name = "$($_.Name)"; code = $_.ConfigManagerErrorCode } })
+  faults = @(& $cim Win32_PnPEntity | Where-Object { $_.ConfigManagerErrorCode -and @(22, 45) -notcontains $_.ConfigManagerErrorCode } | ForEach-Object { [pscustomobject]@{ name = "$($_.Name)"; code = $_.ConfigManagerErrorCode } })
   battery = @(& $cim Win32_Battery).Count -gt 0
 } | ConvertTo-Json -Depth 4 -Compress`;
 
@@ -58,9 +58,20 @@ powercfg /batteryreport /xml /output $file | Out-Null
 Remove-Item -LiteralPath $file -Force
 [pscustomobject]@{ batteries = @($x.BatteryReport.Batteries.Battery | ForEach-Object { [pscustomobject]@{ design = [long]$_.DesignCapacity; full = [long]$_.FullChargeCapacity; cycles = [long]$_.CycleCount } }) } | ConvertTo-Json -Depth 3 -Compress`;
 
+// Plugged-in USB devices (not hubs, and one line each), with the port each is in.
 const USB = `
 $ProgressPreference='SilentlyContinue'
-ConvertTo-Json -Compress -InputObject @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'USB\\*' } | ForEach-Object { [pscustomobject]@{ id = $_.InstanceId; name = "$($_.FriendlyName)" } })`;
+ConvertTo-Json -Compress -InputObject @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'USB\\VID_*' -and $_.InstanceId -notlike '*&MI_*' } | ForEach-Object {
+  $p = @{}
+  Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName 'DEVPKEY_Device_BusReportedDeviceDesc','DEVPKEY_Device_LocationInfo' -ErrorAction SilentlyContinue | ForEach-Object { $p[$_.KeyName] = "$($_.Data)" }
+  $name = $p['DEVPKEY_Device_BusReportedDeviceDesc']
+  if (-not $name) { $name = "$($_.FriendlyName)" }
+  if ($name -notmatch '\\bhub\\b') {
+    $port = $p['DEVPKEY_Device_LocationInfo']
+    if ($port -match 'Port_#0*(\\d+)\\.Hub_#0*(\\d+)') { $port = "Port $($matches[1]), hub $($matches[2])" }
+    [pscustomobject]@{ id = $_.InstanceId; name = $name; port = "$port" }
+  }
+})`;
 
 // Stop codes: name, the part most often behind it, and what to do first.
 const RAM_NEXT = 'Test the RAM, one stick at a time';

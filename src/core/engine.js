@@ -20,6 +20,8 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
   const file = path.join(dir, 'tests.json');
   const saved = read(file, {});
   const store = { results: saved.results || {}, sticks: saved.sticks || {}, known: saved.known || {}, parts: saved.parts || null, history: saved.history || null, dumps: saved.dumps || [], running: saved.running || null };
+  // What the window says is there; assumed present until it says otherwise.
+  let present = { speakers: true, microphone: true };
   let rev = 0, run = null, values = null, seen = now();
 
   const save = () => {
@@ -229,6 +231,11 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
     run.runner = null;
   }
 
+  function devices(found) {
+    present = { speakers: found?.speakers !== false, microphone: found?.microphone !== false };
+    rev++;
+  }
+
   // A test the person judged themselves.
   function record(id, status, detail) {
     if (!HANDS.includes(id) || !['pass', 'fail', 'none'].includes(status)) throw new Error('Unknown test');
@@ -246,8 +253,10 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
 
   let currentMode = 'quick';
   const temps = () => (run?.load ? run.load.chips.map((chip) => ({ chip, now: values?.[TEMP[chip]] ?? null, max: limits()[chip] })) : []);
+  // Nothing is listed that this PC does not have.
+  const fitted_ = (id) => (id === 'battery' ? !store.parts || !!store.parts.battery : present[id] !== false);
   const view = () => {
-    const components = [...['crashes', 'cpu', 'ram', 'gpu', 'vram'], ...drives().map((x) => `drive:${x.id}`), 'files', 'cooling', 'power', 'board', 'bios', 'battery', 'network', ...HANDS].map((id) => {
+    const components = [...['crashes', 'cpu', 'ram', 'gpu', 'vram'], ...drives().map((x) => `drive:${x.id}`), 'files', 'cooling', 'power', 'board', 'bios', 'battery', 'network', ...HANDS].filter(fitted_).map((id) => {
       const timed = !!(SECONDS[id] || id === 'ram' || id.startsWith('drive:'));
       const times = timed ? [guess(id, 'quick'), guess(id, 'full')] : null;
       return { id, title: title(id), hands: HANDS.includes(id), timed, times, group: HANDS.includes(id) ? 'Hands-on' : id === 'crashes' ? 'History' : 'Hardware' };
@@ -270,7 +279,7 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
   }
 
   return {
-    view, record, clear, stop, reading, warnings, loadParts, title,
+    view, record, devices, clear, stop, reading, warnings, loadParts, title,
     start: (ids, mode, allowNoTemp) => { currentMode = mode; return start(ids, mode, allowNoTemp); },
     data: () => store,
     busy: () => !!run,

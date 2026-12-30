@@ -120,54 +120,133 @@ function testPage() {
 }
 
 // ---------- hands-on tests ----------
+// Pass only unlocks once the test has actually seen the thing work.
 const closeModal = () => { $('#modal').hidden = true; $('#modal').replaceChildren(); };
-// A box with Pass and Fail; stop() tidies whatever the test started.
+const kept = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
+const keep = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
+
+// A box with Pass and Fail; stop() tidies whatever the test started. Returns how to unlock Pass.
 function judge(id, title, body, detail, stop = () => {}) {
   const done = async (status) => { const text = detail(status); stop(); closeModal(); if (status) await act('testRecord', id, status, text); };
-  $('#modal').replaceChildren(el('div', { className: 'box wide' }, el('h2', {}, title), body,
-    el('div', { className: 'row' }, button('Cancel', () => done(null)), button('Fail', () => done('fail'), 'danger'), button('Pass', () => done('pass'), 'primary'))));
+  const pass = button('Pass', () => done('pass'), 'primary');
+  pass.disabled = true;
+  const note = el('b', { className: 'count' }, '');
+  $('#modal').replaceChildren(el('div', { className: 'box wide' }, el('h2', {}, title), body, note,
+    el('div', { className: 'row' }, button('Cancel', () => done(null)), button('Fail', () => done('fail'), 'danger'), pass)));
   $('#modal').hidden = false;
+  return (ready, text = '') => { pass.disabled = !ready; note.textContent = text; };
 }
 
+// Which sound devices there are, so tests are only offered for things the PC has.
+async function devices() {
+  try { return await navigator.mediaDevices.enumerateDevices(); } catch { return []; }
+}
+async function tellDevices() {
+  const found = await devices();
+  await act('testDevices', { speakers: found.some((x) => x.kind === 'audiooutput'), microphone: found.some((x) => x.kind === 'audioinput') });
+}
+navigator.mediaDevices?.addEventListener('devicechange', tellDevices);
+tellDevices();
+
+function chooser(label, list, onchange) {
+  const s = el('select', { onchange: () => onchange(s.value) }, list.map(([v, text]) => el('option', { value: v }, text)));
+  s.setAttribute('aria-label', label);
+  return el('label', { className: 'pick' }, label, s);
+}
+const soundChoice = (label, list, onchange) => chooser(label, list.map((x, i) => [x.deviceId, x.label || `${label} ${i + 1}`]), onchange);
+
+const KEY_ROWS = {
+  main: [['Escape', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'],
+    ['Backquote', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal', 'Backspace'],
+    ['Tab', 'KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'KeyY', 'KeyU', 'KeyI', 'KeyO', 'KeyP', 'BracketLeft', 'BracketRight', 'Backslash'],
+    ['CapsLock', 'KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG', 'KeyH', 'KeyJ', 'KeyK', 'KeyL', 'Semicolon', 'Quote', 'Enter'],
+    ['ShiftLeft', 'KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB', 'KeyN', 'KeyM', 'Comma', 'Period', 'Slash', 'ShiftRight'],
+    ['ControlLeft', 'MetaLeft', 'AltLeft', 'Space', 'AltRight', 'ControlRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'ArrowRight']],
+  nav: [['Insert', 'Home', 'PageUp', 'Delete', 'End', 'PageDown', 'PrintScreen', 'ScrollLock', 'Pause']],
+  pad: [['NumLock', 'NumpadDivide', 'NumpadMultiply', 'NumpadSubtract', 'Numpad7', 'Numpad8', 'Numpad9', 'NumpadAdd', 'Numpad4', 'Numpad5', 'Numpad6'],
+    ['Numpad1', 'Numpad2', 'Numpad3', 'Numpad0', 'NumpadDecimal', 'NumpadEnter']],
+};
+const LAYOUTS = [['full', 'Full size', ['main', 'nav', 'pad']], ['tkl', 'No number pad', ['main', 'nav']], ['compact', 'Laptop or compact', ['main']]];
+const SHORT = { Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/',
+  ArrowLeft: 'Left', ArrowUp: 'Up', ArrowDown: 'Down', ArrowRight: 'Right', Backspace: 'Bksp', CapsLock: 'Caps', MetaLeft: 'Win', PageUp: 'PgUp', PageDown: 'PgDn',
+  PrintScreen: 'PrtSc', ScrollLock: 'ScrLk', NumLock: 'NumLk', Escape: 'Esc', NumpadDivide: 'Num /', NumpadMultiply: 'Num *', NumpadSubtract: 'Num -', NumpadAdd: 'Num +', NumpadDecimal: 'Num .', NumpadEnter: 'Num Ent' };
+const keyName = (c) => SHORT[c] || c.replace(/^(Key|Digit)/, '').replace(/(Left|Right)$/, '').replace('Control', 'Ctrl').replace('Numpad', 'Num ');
+
 const HANDS_ON = {
-  speakers() {
+  async speakers() {
+    const outputs = (await devices()).filter((x) => x.kind === 'audiooutput');
+    if (!outputs.length) return toast('No speakers found');
     const audio = new AudioContext();
-    const play = (pan) => {
+    const heard = new Set();
+    let update = () => {};
+    const play = async (pan, name) => {
+      await audio.resume();
       const tone = audio.createOscillator(), level = audio.createGain(), side = audio.createStereoPanner();
       tone.frequency.value = 440;
-      level.gain.value = 0.15;
+      level.gain.value = 0.2;
       side.pan.value = pan;
       tone.connect(level).connect(side).connect(audio.destination);
       tone.start();
       tone.stop(audio.currentTime + 1);
+      heard.add(name);
+      update(heard.has('Left') && heard.has('Right'), heard.has('Left') && heard.has('Right') ? '' : 'Play Left and Right');
     };
-    judge('speakers', 'Speakers', el('div', { className: 'row' }, button('Left', () => play(-1)), button('Both', () => play(0)), button('Right', () => play(1))),
+    const pick = soundChoice('Output', outputs, (id) => audio.setSinkId?.(id === 'default' ? '' : id).catch(() => toast('That output could not be used')));
+    update = judge('speakers', 'Speakers', el('div', {}, pick, el('div', { className: 'row' }, button('Left', () => play(-1, 'Left')), button('Both', () => play(0, 'Both')), button('Right', () => play(1, 'Right')))),
       (s) => (s === 'pass' ? 'Heard on both sides' : 'Not heard properly'), () => audio.close());
+    update(false, 'Play Left and Right');
   },
   async microphone() {
-    let stream = null, audio = null, timer = null, loudest = 0;
+    const inputs = (await devices()).filter((x) => x.kind === 'audioinput');
+    if (!inputs.length) return toast('No microphone found');
+    let stream = null, audio = null, timer = null, loudest = 0, open = true;
     const fill = el('i', {});
-    judge('microphone', 'Microphone', el('div', { className: 'bar' }, fill), (s) => `${s === 'pass' ? 'Picked up sound' : 'No usable sound'}, peak ${Math.round(loudest * 100)}%`,
-      () => { clearInterval(timer); stream?.getTracks().forEach((t) => t.stop()); audio?.close(); });
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      audio = new AudioContext();
-      const meter = audio.createAnalyser(), samples = new Uint8Array(512);
-      audio.createMediaStreamSource(stream).connect(meter);
-      timer = setInterval(() => {
-        meter.getByteTimeDomainData(samples);
-        const level = Math.max(...samples.map((v) => Math.abs(v - 128))) / 128;
-        loudest = Math.max(loudest, level);
-        fill.style.width = `${Math.min(100, level * 140)}%`;
-      }, 80);
-    } catch { toast('No microphone'); }
+    const release = () => { clearInterval(timer); stream?.getTracks().forEach((t) => t.stop()); audio?.close(); stream = audio = null; };
+    let update = () => {};
+    const listen = async (deviceId) => {
+      release();
+      loudest = 0;
+      update(false, 'Speak');
+      try {
+        // Without these, Windows' own clean-up can hide a working microphone.
+        const got = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: deviceId ? { exact: deviceId } : undefined, echoCancellation: false, noiseSuppression: false } });
+        if (!open) return got.getTracks().forEach((t) => t.stop());
+        stream = got;
+        audio = new AudioContext();
+        await audio.resume();
+        const meter = audio.createAnalyser(), samples = new Uint8Array(2048);
+        meter.fftSize = 2048;
+        audio.createMediaStreamSource(stream).connect(meter);
+        timer = setInterval(() => {
+          meter.getByteTimeDomainData(samples);
+          const level = samples.reduce((n, v) => Math.max(n, Math.abs(v - 128)), 0) / 128;
+          loudest = Math.max(loudest, level);
+          fill.style.width = `${Math.min(100, level * 200)}%`;
+          if (loudest > 0.08) update(true, 'Sound picked up');
+        }, 60);
+      } catch (e) {
+        update(false, e.name === 'NotAllowedError' ? 'Microphone access is off in Windows privacy settings' : 'This microphone could not be opened');
+      }
+    };
+    update = judge('microphone', 'Microphone', el('div', {}, soundChoice('Input', inputs, listen), el('div', { className: 'bar' }, fill)),
+      (s) => `${s === 'pass' ? 'Picked up sound' : 'No usable sound'}, peak ${Math.round(loudest * 100)}%`, () => { open = false; release(); });
+    listen();
   },
   display() {
     const colours = ['#ff0000', '#00ff00', '#0000ff', '#ffffff', '#000000', '#808080'];
     let at = 0;
     const screen = el('div', { className: 'screen', tabIndex: 0 });
-    const verdict = () => { screen.remove(); if (document.fullscreenElement) document.exitFullscreen(); judge('display', 'Display', el('p', { className: 'detail' }, 'Dead pixels, lines, patches?'), (s) => (s === 'pass' ? 'No faults seen' : 'Faults seen')); };
-    const next = () => { if (at >= colours.length) return verdict(); screen.style.background = colours[at++]; };
+    const verdict = () => {
+      screen.remove();
+      if (document.fullscreenElement) document.exitFullscreen();
+      const all = at >= colours.length;
+      const update = judge('display', 'Display', el('p', { className: 'detail' }, 'Dead pixels, lines, patches?'), (s) => (s === 'pass' ? 'No faults seen' : 'Faults seen'));
+      update(all, all ? '' : `${at} of ${colours.length} colours shown`);
+    };
+    const next = () => {
+      if (at >= colours.length) return verdict();
+      screen.style.background = colours[at++];
+    };
     screen.onclick = next;
     screen.onkeydown = (e) => { e.preventDefault(); if (e.key === 'Escape') verdict(); else next(); };
     document.body.append(screen);
@@ -176,47 +255,99 @@ const HANDS_ON = {
     next();
   },
   keyboard() {
-    const rows = [['Escape', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'],
-      ['Backquote', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal', 'Backspace'],
-      ['Tab', 'KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'KeyY', 'KeyU', 'KeyI', 'KeyO', 'KeyP', 'BracketLeft', 'BracketRight', 'Backslash'],
-      ['CapsLock', 'KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG', 'KeyH', 'KeyJ', 'KeyK', 'KeyL', 'Semicolon', 'Quote', 'Enter'],
-      ['ShiftLeft', 'KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB', 'KeyN', 'KeyM', 'Comma', 'Period', 'Slash', 'ShiftRight'],
-      ['ControlLeft', 'MetaLeft', 'AltLeft', 'Space', 'AltRight', 'ControlRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'ArrowRight'],
-      ['Insert', 'Home', 'PageUp', 'Delete', 'End', 'PageDown', 'PrintScreen', 'ScrollLock', 'Pause'],
-      ['NumLock', 'NumpadDivide', 'NumpadMultiply', 'NumpadSubtract', 'Numpad7', 'Numpad8', 'Numpad9', 'NumpadAdd', 'Numpad4', 'Numpad5', 'Numpad6'],
-      ['Numpad1', 'Numpad2', 'Numpad3', 'Numpad0', 'NumpadDecimal', 'NumpadEnter']];
-    const short = (c) => ({ Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/',
-      ArrowLeft: 'Left', ArrowUp: 'Up', ArrowDown: 'Down', ArrowRight: 'Right', Backspace: 'Bksp', CapsLock: 'Caps', MetaLeft: 'Win', PageUp: 'PgUp', PageDown: 'PgDn', PrintScreen: 'PrtSc', ScrollLock: 'ScrLk', NumLock: 'NumLk', Escape: 'Esc',
-      NumpadDivide: 'Num /', NumpadMultiply: 'Num *', NumpadSubtract: 'Num -', NumpadAdd: 'Num +', NumpadDecimal: 'Num .', NumpadEnter: 'Num Ent' }[c] || c.replace(/^(Key|Digit)/, '').replace(/(Left|Right)$/, '').replace('Control', 'Ctrl').replace('Numpad', 'Num '));
-    const keys = new Map(), hit = new Set();
-    const board = el('div', { className: 'keys' }, rows.map((r) => el('div', {}, r.map((code) => { const k = el('span', {}, short(code)); keys.set(code, k); return k; }))));
-    const press = (e) => { e.preventDefault(); hit.add(e.code); keys.get(e.code)?.classList.add('on'); };
+    let layout = kept('keyboardLayout', 'full');
+    const absent = new Set(kept('keysAbsent', [])), hit = new Set(), keys = new Map();
+    const board = el('div', { className: 'keys' });
+    let update = () => {};
+    const wanted = () => [...keys.keys()].filter((k) => !absent.has(k));
+    const show = () => {
+      for (const [code, k] of keys) k.className = hit.has(code) ? 'on' : absent.has(code) ? 'gone' : '';
+      const want = wanted(), got = want.filter((k) => hit.has(k)).length;
+      update(want.length > 0 && got === want.length, `${got} of ${want.length} keys`);
+    };
+    const build = () => {
+      keys.clear();
+      const rows = LAYOUTS.find(([id]) => id === layout)[2].flatMap((part) => KEY_ROWS[part]);
+      board.replaceChildren(...rows.map((r) => el('div', {}, r.map((code) => {
+        const k = el('span', { title: 'Not on this keyboard' }, keyName(code));
+        k.onclick = () => { if (!absent.delete(code)) absent.add(code); keep('keysAbsent', [...absent]); show(); };
+        keys.set(code, k);
+        return k;
+      }))));
+    };
+    const press = (e) => { e.preventDefault(); e.stopPropagation(); hit.add(e.code); absent.delete(e.code); show(); };
+    const release = () => { document.removeEventListener('keydown', press, true); document.removeEventListener('keyup', press, true); };
     document.addEventListener('keydown', press, true);
     document.addEventListener('keyup', press, true);
-    judge('keyboard', 'Keyboard', board, () => `${[...keys.keys()].filter((k) => hit.has(k)).length} of ${keys.size} keys pressed`,
-      () => { document.removeEventListener('keydown', press, true); document.removeEventListener('keyup', press, true); });
+    build();
+    const pick = chooser('Keyboard', LAYOUTS.map(([id, name]) => [id, name]), (v) => { layout = v; keep('keyboardLayout', v); build(); show(); document.activeElement?.blur(); });
+    pick.querySelector('select').value = layout;
+    update = judge('keyboard', 'Keyboard', el('div', {}, pick, el('p', { className: 'detail' }, 'Click any key you do not have'), board),
+      () => { const want = wanted(), missed = want.filter((k) => !hit.has(k)); return missed.length ? `${want.length - missed.length} of ${want.length} keys. Not registered: ${missed.slice(0, 8).map(keyName).join(', ')}` : `All ${want.length} keys registered`; },
+      release);
+    show();
   },
   mouse() {
+    // Buttons beyond left and right are not on every mouse, so they are not required.
+    const need = ['Left click', 'Right click', 'Move up', 'Move down', 'Move left', 'Move right', 'Scroll up', 'Scroll down'];
+    const extra = ['Middle click', 'Back button', 'Forward button'];
     const hit = new Set();
-    const marks = Object.fromEntries(['Left', 'Middle', 'Right', 'Back', 'Forward', 'Wheel up', 'Wheel down'].map((n) => [n, el('span', {}, n)]));
-    const mark = (name) => { hit.add(name); marks[name].classList.add('on'); };
-    const pad = el('div', { className: 'pad' }, Object.values(marks));
-    pad.onmousedown = (e) => { e.preventDefault(); const n = ['Left', 'Middle', 'Right', 'Back', 'Forward'][e.button]; if (n) mark(n); };
+    const marks = Object.fromEntries([...need, ...extra].map((n) => [n, el('span', { className: extra.includes(n) ? 'extra' : '' }, n)]));
+    const trail = el('canvas', { width: 640, height: 220 });
+    const paintOn = trail.getContext('2d');
+    let update = () => {}, last = null;
+    const travel = { 'Move up': 0, 'Move down': 0, 'Move left': 0, 'Move right': 0 };
+    const mark = (name) => {
+      hit.add(name);
+      marks[name].classList.add('on');
+      const got = need.filter((n) => hit.has(n)).length;
+      update(got === need.length, `${got} of ${need.length}`);
+    };
+    const moved = (name, far) => { travel[name] += far; if (travel[name] > 40 && !hit.has(name)) mark(name); };
+    const at = (e) => { const r = trail.getBoundingClientRect(); return { x: ((e.clientX - r.left) * trail.width) / r.width, y: ((e.clientY - r.top) * trail.height) / r.height }; };
+    trail.onmousemove = (e) => {
+      const here = at(e);
+      if (last) {
+        const x = here.x - last.x, y = here.y - last.y;
+        if (y < 0) moved('Move up', -y); else moved('Move down', y);
+        if (x < 0) moved('Move left', -x); else moved('Move right', x);
+        paintOn.strokeStyle = '#fff';
+        paintOn.lineWidth = 2;
+        paintOn.beginPath(); paintOn.moveTo(last.x, last.y); paintOn.lineTo(here.x, here.y); paintOn.stroke();
+      }
+      last = here;
+    };
+    trail.onmouseleave = () => { last = null; };
+    const pad = el('div', { className: 'pad' }, trail, el('div', {}, Object.values(marks)));
+    pad.onmousedown = (e) => { e.preventDefault(); const n = ['Left click', 'Middle click', 'Right click', 'Back button', 'Forward button'][e.button]; if (n) mark(n); };
     pad.onmouseup = (e) => e.preventDefault();
     pad.oncontextmenu = (e) => e.preventDefault();
-    pad.onwheel = (e) => { e.preventDefault(); mark(e.deltaY < 0 ? 'Wheel up' : 'Wheel down'); };
-    judge('mouse', 'Mouse', pad, () => `Worked: ${[...hit].join(', ') || 'nothing'}`);
+    pad.onwheel = (e) => { e.preventDefault(); if (e.deltaY) mark(e.deltaY < 0 ? 'Scroll up' : 'Scroll down'); };
+    update = judge('mouse', 'Mouse', pad, () => { const missed = need.filter((n) => !hit.has(n)); return missed.length ? `Not registered: ${missed.join(', ')}` : 'Movement, clicks and scrolling registered'; });
+    update(false, `0 of ${need.length}`);
   },
   async usb() {
-    const before = new Set((await act('testUsb') || []).map((x) => x.id));
-    const found = new Map();
-    const lines = el('div', { className: 'plugged' });
-    let open = true;
-    judge('usb', 'USB ports: plug one device into each', lines, (s) => `${found.size} devices detected while plugging${s === 'fail' ? ', a port did not work' : ''}`, () => { open = false; });
+    let open = true, before = null;
+    const plugged = new Map();   // port -> device name
+    const lines = el('div', { className: 'plugged' }, el('div', { className: 'item' }, 'Reading'));
+    const update = judge('usb', 'USB ports: plug a device into each, one at a time', lines,
+      (s) => `${plugged.size} ${plugged.size === 1 ? 'port' : 'ports'} detected a device being plugged in${s === 'fail' ? ', another did not' : ''}`, () => { open = false; });
+    update(false, 'Plug something in');
     while (open) {
-      for (const x of await act('testUsb') || []) if (!before.has(x.id)) found.set(x.id, x.name);
-      lines.replaceChildren(...[...found.values()].map((n) => el('div', { className: 'item' }, n)));
-      await new Promise((r) => setTimeout(r, 1500));
+      const list = await act('testUsb');
+      if (!open) break;
+      if (list) {
+        // New since the last look, including the same thing moved or plugged back.
+        const now = new Set(list.map((x) => `${x.id}|${x.port}`));
+        if (before) for (const x of list) if (!before.has(`${x.id}|${x.port}`)) plugged.set(x.port || x.id, x.name);
+        before = now;
+        lines.replaceChildren(...list.map((x) => {
+          const fresh = plugged.has(x.port || x.id);
+          return el('div', { className: `item${fresh ? ' fresh' : ''}` }, el('span', { className: 'grow' }, x.name, el('small', {}, x.port || '')), el('b', {}, fresh ? 'Plugged in' : 'Already connected'));
+        }));
+        if (plugged.size) update(true, `${plugged.size} ${plugged.size === 1 ? 'port' : 'ports'} checked`);
+      }
+      await new Promise((r) => setTimeout(r, 1000));
     }
   },
 };

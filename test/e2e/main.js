@@ -103,12 +103,60 @@ module.exports = async ({ app, win, api, history, test, overlay, alert }) => {
     await until('stopped', idle);
     test.slow = null;
     assert.equal(await verdict('CPU'), 'Not tested');
+    const locked = () => run('[...document.querySelectorAll("#modal button")].find((b) => b.textContent === "Pass").disabled');
+    const centre = (selector) => run(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; })()`);
+
+    // Mouse: movement each way, both clicks and both ways of scrolling unlock Pass.
+    await only('Test', 'Mouse');
+    assert.ok(await locked(), 'a mouse that has not been used can be passed');
+    const c = await centre('.pad canvas');
+    const input = (e) => win.webContents.sendInputEvent(e);
+    for (const [dx, dy] of [[0, 0], [60, 0], [-60, 0], [0, 60], [0, -60]]) { input({ type: 'mouseMove', x: c.x + dx, y: c.y + dy }); await sleep(80); }
+    for (const b of ['left', 'right']) for (const type of ['mouseDown', 'mouseUp']) input({ type, x: c.x, y: c.y, button: b, clickCount: 1 });
+    for (const deltaY of [120, -120]) { input({ type: 'mouseWheel', x: c.x, y: c.y, deltaX: 0, deltaY }); await sleep(120); }
+    await until('the mouse test to be complete', async () => !(await locked()));
+    await shot('15-mouse');
+    await press('Pass');
+    await until('mouse to be recorded', async () => (await verdict('Mouse')) === 'Pass');
+
+    // Keyboard: keys light up, keys that are not there can be left out, and only then can it pass.
+    // Keys marked as missing are remembered, so start this from nothing.
+    await run('localStorage.clear()');
     await only('Test', 'Keyboard');
-    for (const keyCode of ['A', 'S', 'D']) for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode });
+    for (const keyCode of ['A', 'S', 'D']) for (const type of ['keyDown', 'keyUp']) input({ type, keyCode });
     await until('keys to light', () => run('document.querySelectorAll(".keys span.on").length === 3'));
-    await shot('15-keyboard');
+    assert.ok(await locked(), 'three keys passed a keyboard');
+    await shot('17-keyboard');
+    await run('[...document.querySelectorAll(".keys span:not(.on)")].forEach((k) => k.click())');
+    await until('pass to unlock', async () => !(await locked()));
     await press('Pass');
     await until('keyboard to be recorded', async () => (await verdict('Keyboard')) === 'Pass');
+
+    // USB: something newly plugged in is seen.
+    await only('Test', 'USB ports');
+    await until('a port', async () => !(await locked()), 30000);
+    await shot('18-usb');
+    await press('Pass');
+    await until('usb to be recorded', async () => (await verdict('USB ports')) === 'Pass');
+    // Screen colours: every one has to be shown before it can pass.
+    await only('Test', 'Display');
+    for (let i = 0; i < 6; i++) await run('document.querySelector(".screen").click()');
+    await until('the display question', async () => !(await locked()));
+    await press('Cancel');
+    // Sound, where the machine running this has any.
+    for (const name of ['Speakers', 'Microphone']) {
+      if (!await run(`!!${row(name)}`)) { console.log(`no ${name.toLowerCase()} on this machine`); continue; }
+      await only('Test', name);
+      await sleep(800);
+      if (await run('!document.querySelector("#modal").hidden')) {
+        // A microphone can unlock at once if it is already hearing something.
+        if (name === 'Speakers') assert.ok(await locked(), 'speakers can be passed untried');
+        if (name === 'Speakers') { await press('Left'); await press('Right'); await until('pass to unlock', async () => !(await locked())); }
+        console.log(`${name}: ${await run('document.querySelector("#modal .count").textContent || "ready"')}`);
+        await shot(`19-${name.toLowerCase()}`);
+        await press('Cancel');
+      }
+    }
     await run(`document.querySelector('[aria-label="Hide serials"]').click()`);
     await press('Save report');
     const saved = path.join(process.env.PORTAL_MONITOR_DATA, 'report.html');

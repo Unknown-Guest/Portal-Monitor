@@ -86,7 +86,8 @@ async function hardware() {
   const history = await json(diagnose.HISTORY);
   console.log('history', JSON.stringify(diagnose.crashes(history, [])));
   console.log('network', JSON.stringify(diagnose.network(await json(diagnose.NETWORK))));
-  assert.ok(diagnose.list(await json(diagnose.USB)).length >= 0);
+  const usb = diagnose.list(await json(diagnose.USB));
+  console.log('usb', JSON.stringify(usb));
   const helper = path.join(process.env.ProgramFiles, 'Portal Monitor', 'resources', 'sensors', 'PortalMonitorSensors.exe');
   // Both ways of starting it: as the person, and asking for admin (already held here, so no prompt).
   for (const admin of [false, true]) {
