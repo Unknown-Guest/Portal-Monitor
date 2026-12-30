@@ -1,3 +1,5 @@
+// The USB system has its own, much smaller, way in.
+if (process.argv.includes('--usb')) { require('./usb'); return; }
 const path = require('path');
 const fs = require('fs');
 const { execFile } = require('child_process');

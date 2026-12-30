@@ -131,6 +131,16 @@ function crashes(history, dumps) {
   return { ...result('fail', detail, 'Check power cables and the power supply'), part: 'Power' };
 }
 
+// From the USB there is no event log: only the dump files on the Windows drive.
+function dumpFiles(answer) {
+  if (!answer.windows) return result('none', answer.locked ? 'The Windows drive is locked with BitLocker' : 'No Windows drive could be read');
+  const found = crashList(null, answer.dumps);
+  if (!found.length) return result('none', 'No blue screen files found');
+  const names = [...new Set(found.map((c) => c.name))];
+  const mixed = new Set(found.map((c) => c.code)).size >= 3;
+  return { ...result('fail', `${count(found.length, 'blue screen file')} \u00b7 ${names.slice(0, 3).join(', ')}`, mixed ? 'Different stop codes: test the RAM, one stick at a time' : `${found[0].part}: ${found[0].next}`), part: mixed ? 'RAM' : found[0].part };
+}
+
 function board(parts, history) {
   if (!parts) return result('none', 'The parts could not be read');
   const faults = list(parts.faults);
@@ -237,4 +247,4 @@ function stickGuide(known, alone, fitted, results) {
   return { sticks, faulty, step };
 }
 
-module.exports = { verdict, stickGuide, PARTS, HISTORY, NETWORK, BATTERY, USB, STOPS, stop, list, result, count, gb, crashList, powerOffs, crashes, board, bios, battery, network, drive, files, cpu, ram };
+module.exports = { verdict, stickGuide, dumpFiles, PARTS, HISTORY, NETWORK, BATTERY, USB, STOPS, stop, list, result, count, gb, crashList, powerOffs, crashes, board, bios, battery, network, drive, files, cpu, ram };

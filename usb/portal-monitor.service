@@ -1,0 +1,13 @@
+[Unit]
+Description=Portal Monitor
+After=systemd-user-sessions.service
+Conflicts=getty@tty1.service
+
+[Service]
+Environment=HOME=/root
+ExecStart=/usr/bin/xinit /opt/portal-monitor/start.sh -- /usr/bin/X :0 vt1 -nolisten tcp
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

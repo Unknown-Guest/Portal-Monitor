@@ -1,0 +1,81 @@
+name: Build USB system
+
+on:
+  push:
+    branches: [main, usb]
+    paths: ['usb/**', 'src/core/**', 'src/usb*.js', 'src/ui/**', 'src/preload.js', 'src/gpu-preload.js', '.github/workflows/usb.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  usb:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Make room
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc && df -h /
+      - run: npm ci
+      - name: Number this build
+        id: version
+        run: echo "version=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')").$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+      - run: npm test
+      - name: Build the Linux copy of the app
+        run: npx electron-builder --linux dir --publish never -c.linux.executableName=portal-monitor -c.extraMetadata.version=${{ steps.version.outputs.version }}
+      - name: Build the USB system
+        timeout-minutes: 60
+        run: docker run --rm --privileged -v "$PWD":/src debian:trixie bash /src/usb/build.sh
+      - name: Boot it in a virtual PC
+        timeout-minutes: 30
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 ovmf mtools dosfstools ntfs-3g python3-pil >/dev/null
+          sudo chown -R "$USER" dist
+          bash usb/boot-test.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: boot-test
+          path: |
+            dist/boot-test/*.png
+            dist/boot-test/*.log
+            dist/boot-test/report.html
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PortalMonitorUSB
+          path: |
+            dist/usb/PortalMonitorUSB.zip
+            dist/usb/PortalMonitorUSB.zip.sha256
+            dist/usb/USB-SOURCES.txt
+            dist/usb/usb-sources.tar.part-*
+          compression-level: 0
+          if-no-files-found: error
+
+  release:
+    needs: usb
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: PortalMonitorUSB
+      # Marked as not the latest, so the app's own updates never pick it up.
+      - name: Publish the USB system and its sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="usb-${{ needs.usb.outputs.version }}"
+          gh release create "$tag" PortalMonitorUSB.zip PortalMonitorUSB.zip.sha256 USB-SOURCES.txt usb-sources.tar.part-* \
+            --target "$GITHUB_SHA" --prerelease --latest=false --title "Portal Monitor USB ${tag#usb-}" \
+            --notes "The USB system Portal Monitor downloads. It is Debian with Portal Monitor added; the usb-sources files are the source of every Debian package in it."

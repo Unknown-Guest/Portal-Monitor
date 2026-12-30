@@ -112,7 +112,7 @@ function testPage() {
   const tools = el('div', { className: 'tools' }, start('Quick check', 'quick', 'primary'), start('Full check', 'full'),
     running ? button('Stop', () => act('testStop'), 'danger') : null, el('span', { className: 'grow' }),
     el('label', { className: 'hide' }, 'Hide serials', toggle(hideSerials, (v) => { hideSerials = v; }, 'Hide serials')),
-    clear, button('Save report', () => act('testReport', hideSerials)));
+    clear, button('Save report', async () => { const where = await act('testReport', hideSerials); if (state.usb && where) toast(`Saved to the stick: ${where}`); }));
   const atRisk = t.components.some((c) => (c.id.startsWith('drive:') || c.id === 'ram') && t.results[c.id]?.status === 'fail');
   const groups = ['History', 'Hardware', 'Hands-on'].map((g) => [el('h2', { className: 'group' }, g), el('div', { className: 'rows' }, t.components.filter((c) => c.group === g).map(testRow))]);
   return [tools, running ? runningCard(running) : null, atRisk ? el('div', { className: 'banner' }, 'Back up your files now') : null,

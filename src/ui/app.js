@@ -287,9 +287,17 @@ function paint() {
 document.addEventListener('pointerdown', () => { held = true; });
 document.addEventListener('pointerup', () => setTimeout(() => { held = false; }, 50));
 
+// The USB system is the Test page and a way to turn the PC off.
+function usbScreen() {
+  TABS.splice(0, TABS.length, ['test', 'Test']);
+  tab = 'test';
+  const power = (label, what) => button(label, () => ask(`${label}?`, '', label, () => act('power', what)));
+  $('#rail').append(el('div', { className: 'power' }, power('Restart', 'restart'), power('Shut down', 'off')));
+}
 function receive(next) {
   const first = !state.settings;
   state = next;
+  if (first && next.usb) { usbScreen(); chrome(); }
   if (next.values) { live.push(next.values); if (live.length > 120) live.shift(); }
   $('#sub').textContent = state.paused ? 'Recording paused' : '';
   $('#sub').classList.toggle('paused', !!state.paused);

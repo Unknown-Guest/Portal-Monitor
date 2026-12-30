@@ -16,7 +16,7 @@ const TEMP = { cpu: 'cpuTemp', gpu: 'gpuTemp' };
 
 const read = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } };
 
-function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.now }) {
+function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.now, usb = false }) {
   const file = path.join(dir, 'tests.json');
   const saved = read(file, {});
   const store = { results: saved.results || {}, sticks: saved.sticks || {}, known: saved.known || {}, fans: saved.fans || {}, parts: saved.parts || null, history: saved.history || null, dumps: saved.dumps || [], running: saved.running || null };
@@ -41,11 +41,11 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
   }
 
   const drives = () => d.list(store.parts?.drives).filter((x) => x.bus !== 'USB');
-  const title = (id) => (id.startsWith('drive:') ? `Drive ${id.slice(6)}` : TITLES[id]);
-  const known = (id) => !!TITLES[id] || drives().some((x) => `drive:${x.id}` === id);
+  const title = (id) => (id.startsWith('drive:') ? `Drive ${id.slice(6)}` : usb && id === 'crashes' ? 'Blue screen files' : TITLES[id]);
+  const known = (id) => (!!TITLES[id] && !(usb && id === 'files')) || drives().some((x) => `drive:${x.id}` === id);
   const needsAdmin = (id, mode) => id.startsWith('drive:') || id === 'files' || id === 'crashes';
   const plan = (mode) => ['crashes', 'board', 'bios', ...drives().map((x) => `drive:${x.id}`), 'network', ...(store.parts?.battery ? ['battery'] : []),
-    'cpu', 'ram', 'gpu', 'vram', ...(mode === 'full' ? ['files', 'cooling', 'power'] : [])];
+    'cpu', 'ram', 'gpu', 'vram', ...(mode === 'full' ? [...(usb ? [] : ['files']), 'cooling', 'power'] : [])];
 
   // Some boards report no serial, or a row of zeros.
   const usable = (serial) => !!serial && !/^(none|unknown|0+)$/i.test(serial);
@@ -191,6 +191,10 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
     if (LOADS[id]) return loaded(id, mode, allowNoTemp);
     if (id === 'crashes') {
       store.history = JSON.parse(await ask(d.HISTORY));
+      if (usb) {
+        store.dumps = d.list(store.history.dumps);
+        return d.dumpFiles(store.history);
+      }
       if (run.admin) await runnerFor();
       if (run.admin) store.dumps = (await command('dumps')).dumps;
       return d.crashes(store.history, store.dumps);
@@ -200,7 +204,7 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
     if (id === 'battery') return d.battery(JSON.parse(await ask(d.BATTERY)));
     if (id === 'network') return d.network(JSON.parse(await ask(d.NETWORK)));
     if (id === 'ram') {
-      const r = d.ram(await command(mode === 'full' ? 'ram 0 2' : 'ram 2048 1'));
+      const r = d.ram(await command(mode === 'full' ? (usb ? 'ram 0 4' : 'ram 0 2') : 'ram 2048 1'));
       // With one stick fitted, the result belongs to that stick.
       const sticks = d.list(store.parts?.sticks);
       // A stick that has failed stays failed, however a later run goes.
@@ -281,7 +285,7 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
   let currentMode = 'quick';
   const temps = () => (run?.load ? run.load.chips.map((chip) => ({ chip, now: values?.[TEMP[chip]] ?? null, max: limits()[chip] })) : []);
   // Nothing is listed that this PC does not have.
-  const fitted_ = (id) => (id === 'battery' ? !store.parts || !!store.parts.battery : present[id] !== false);
+  const fitted_ = (id) => (usb && id === 'files' ? false : id === 'battery' ? !store.parts || !!store.parts.battery : present[id] !== false);
   const view = () => {
     const components = [...['crashes', 'cpu', 'ram', 'gpu', 'vram'], ...drives().map((x) => `drive:${x.id}`), 'files', 'cooling', 'power', 'board', 'bios', 'battery', 'network', ...HANDS].filter(fitted_).map((id) => {
       const timed = !!(SECONDS[id] || id === 'ram' || id.startsWith('drive:'));
