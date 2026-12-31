@@ -22,7 +22,7 @@ at /usr/share/doc/<package>/copyright, and the source of every package is attach
 
 It also includes two testers built from source, whose sources are attached to the same release:
 Memtest86+ 9.20 (GPL-2.0) - https://github.com/memtest86plus/memtest86plus - changed by Portal Monitor so it saves
-its report to the stick after each pass, restarts after a set number of passes, and shows as Portal Memory Test.
+its report to the stick after each pass, and restarts after a set number of passes.
 memtest_vulkan 0.5.0 (zlib) - https://github.com/GpuZelenograd/memtest_vulkan - unchanged, with the Rust libraries
 it is built from, each under its own licence.
 

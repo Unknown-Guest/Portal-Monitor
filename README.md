@@ -37,7 +37,7 @@ to a USB drive of 4 GB or more, erasing it. Start the other PC from the stick wi
 the same PC health page, only ever reads that PC's drives, and saves its report to the stick. **USB reports** opens
 those reports on a working PC.
 
-**Overnight check** runs the full check, then restarts into its own memory test (built on the free, open-source Memtest86+), which saves its report to the stick after
+**Overnight check** runs the full check, then restarts into Memtest86+, which saves its report to the stick after
 each pass and restarts after four. If the PC then starts Windows, start from the stick again to see the result.
 The **Problem** buttons run only the tests that bear on that kind of trouble.
 
@@ -45,7 +45,7 @@ A part is **Suspected** when there are signs of a fault but no proof: a hardware
 drive that has had to move sectors aside. The stick joins no network. It switches a wired port on with addresses
 and ARP off to see a cable, and only listens for Wi-Fi.
 
-It needs a 64-bit UEFI PC. It starts with Secure Boot on; the overnight memory test needs Secure Boot off.
+It needs a 64-bit UEFI PC. It starts with Secure Boot on; Memtest86+ needs Secure Boot off.
 
 ## If Task Manager will not open
 

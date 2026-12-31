@@ -6,7 +6,7 @@ const d = require('./diagnose');
 const memory = require('./memtest');
 const { explain } = require('./explain');
 
-const TITLES = { crashes: 'Crash history', boot: 'Windows startup', memtest: 'Memory, overnight', cpu: 'CPU', ram: 'RAM', gpu: 'GPU', vram: 'Video memory', files: 'File system', cooling: 'Cooling and fans',
+const TITLES = { crashes: 'Crash history', boot: 'Windows startup', memtest: 'Memory, Memtest86+', cpu: 'CPU', ram: 'RAM', gpu: 'GPU', vram: 'Video memory', files: 'File system', cooling: 'Cooling and fans',
   power: 'Power supply', board: 'Motherboard', bios: 'BIOS', battery: 'Battery', network: 'Network', usb: 'USB ports', speakers: 'Speakers',
   microphone: 'Microphone', display: 'Display', keyboard: 'Keyboard', mouse: 'Mouse', webcam: 'Webcam', touch: 'Touchscreen' };
 const HANDS = ['usb', 'speakers', 'microphone', 'display', 'keyboard', 'mouse', 'webcam', 'touch'];
@@ -281,7 +281,7 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
     return { ...r, facts, status: 'suspect', detail: `${said} during this test \u00b7 ${r.detail}`, next: r.next || 'Run it again; if the error returns, have that part checked' };
   }
 
-  // The overnight memory test runs outside this system; its reports are read from the stick afterwards.
+  // Memtest86+ runs outside this system; its reports are read from the stick afterwards.
   function memtest(folder) {
     if (!store.parts) return;
     for (const report of memory.reports(folder, { board: store.parts.board, serial: store.parts.boardSerial })) {
@@ -389,7 +389,7 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
   // Forget what was found, for a fresh start after a repair.
   function clear() {
     if (run) throw new Error('A test is already running');
-    // Overnight memory reports already read stay read, so clearing does not bring old results back.
+    // Memtest86+ reports already read stay read, so clearing does not bring old results back.
     Object.assign(store, { results: {}, sticks: {}, known: {}, fans: {}, history: null, dumps: [] });
     save();
   }

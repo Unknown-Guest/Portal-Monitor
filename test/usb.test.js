@@ -13,16 +13,16 @@ const { createEngine } = require('../src/core/engine');
 const { createLinux } = require('../src/core/linux');
 
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pm-'));
-// As the overnight memory test writes it.
-const report = (errors, serial = 'BS1') => ['Portal Memory Test 9.20 Report', '=======================', '', 'Date: 2026-12-31 05:42:28', '', 'CPU: Example', 'Motherboard: Example B650', `Baseboard Serial: ${serial}`, 'Memory: 32768 MB', '',
+// As Memtest86+ writes it.
+const report = (errors, serial = 'BS1') => ['Memtest86+ v9.20 Report', '=======================', '', 'Date: 2026-12-31 05:42:28', '', 'CPU: Example', 'Motherboard: Example B650', `Baseboard Serial: ${serial}`, 'Memory: 32768 MB', '',
   'Per-Test Results:', '  Test 04: [Moving inversions, 1s & 0s            ]  Errors: 0', `  Test 07: [Modulo 20, random pattern             ]  Errors: ${errors}`, '', 'Passes completed: 4', `Errors: ${errors}`, 'ECC Errors: 0', ''].join('\r\n');
 
-test('a memory report counts only for the PC it names', () => {
+test('a Memtest86+ report counts only for the PC it names', () => {
   const folder = temp();
-  fs.writeFileSync(path.join(folder, 'PMMEM_01.TXT'), report(0));
-  fs.writeFileSync(path.join(folder, 'PMMEM_02.TXT'), report(3, 'OTHER'));
+  fs.writeFileSync(path.join(folder, 'MT86P_01.TXT'), report(0));
+  fs.writeFileSync(path.join(folder, 'MT86P_02.TXT'), report(3, 'OTHER'));
   const mine = memory.reports(folder, { board: 'Example B650', serial: 'BS1' });
-  assert.deepEqual(mine.map((r) => [r.file, r.errors, r.passes]), [['PMMEM_01.TXT', 0, 4]]);
+  assert.deepEqual(mine.map((r) => [r.file, r.errors, r.passes]), [['MT86P_01.TXT', 0, 4]]);
   assert.equal(memory.judge(mine[0]).status, 'pass');
   const bad = memory.judge(memory.parse(report(3)));
   assert.equal(bad.status, 'fail');
@@ -42,7 +42,7 @@ test('hardware errors logged during a test make it a suspect, never a pass', asy
   assert.ok(engine.view().explained.ram);
   // A report from the stick is read once, and clearing does not bring it back.
   const folder = temp();
-  fs.writeFileSync(path.join(folder, 'PMMEM_01.TXT'), report(3));
+  fs.writeFileSync(path.join(folder, 'MT86P_01.TXT'), report(3));
   engine.memtest(folder);
   assert.equal(engine.data().results.memtest.status, 'fail');
   assert.equal(engine.view().verdict.id, 'memtest');
@@ -91,7 +91,7 @@ test('the processor test runs stress-ng as well, and counts what it says was wro
   assert.deepEqual(started, [['stress-ng', '30s']]);
 });
 
-test('overnight restarts into the memory test only with Secure Boot off', async () => {
+test('overnight restarts into Memtest86+ only with Secure Boot off', async () => {
   for (const [secureBoot, expected] of [[true, 'secure'], [false, 'restarting']]) {
     const stick = temp(), ran = [], notes = [];
     fs.mkdirSync(path.join(stick, 'boot', 'grub'), { recursive: true });
