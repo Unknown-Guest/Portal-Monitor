@@ -80,12 +80,18 @@ const FAILS = { 2: 'That drive is not a USB stick that can be erased', 3: 'The d
 // `bus` exists for the build's own test, which uses a virtual disk. The app always means USB.
 function writeScript({ number, id, size, file, sum }, bus = 'USB') {
   if (!Number.isInteger(number) || !Number.isInteger(size) || !/^[0-9a-f]{64}$/.test(sum)) throw new Error('Bad drive');
+  // Anything that cannot be checked stops it here: nothing below may carry on past an error.
   return `
+$ErrorActionPreference='Stop'
+trap { exit 1 }
 $d = Get-Disk -Number ${number} -ErrorAction SilentlyContinue
 if(-not $d -or [string]$d.UniqueId -ne ${quote(id)} -or $d.Size -ne ${size} -or $d.BusType -ne ${quote(bus)} -or $d.IsBoot -or $d.IsSystem){ exit 2 }
 $used = @($env:SystemDrive[0]) + @(Get-CimInstance Win32_PageFileUsage -ErrorAction SilentlyContinue | ForEach-Object { $_.Name[0] })
 if(Get-Partition -DiskNumber ${number} -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter -and $used -contains [string]$_.DriveLetter }){ exit 2 }
-if((Get-FileHash -Algorithm SHA256 -LiteralPath ${quote(file)}).Hash -ne ${quote(sum)}){ exit 3 }
+$stream = [IO.File]::OpenRead(${quote(file)})
+$have = -join ([Security.Cryptography.SHA256]::Create().ComputeHash($stream) | ForEach-Object { $_.ToString('x2') })
+$stream.Dispose()
+if($have -ne ${quote(sum)}){ exit 3 }
 try {
   if($d.PartitionStyle -ne 'RAW'){ Clear-Disk -Number ${number} -RemoveData -RemoveOEM -Confirm:$false }
   if((Get-Disk -Number ${number}).PartitionStyle -eq 'RAW'){ Initialize-Disk -Number ${number} -PartitionStyle MBR }

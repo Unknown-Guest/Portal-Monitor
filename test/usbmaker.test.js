@@ -30,7 +30,8 @@ test('a download whose fingerprint does not match is thrown away', async () => {
 test('the admin script checks the drive again and takes only clean values', () => {
   const script = usb.writeScript({ number: 2, id: "it's", size: 16e9, file: 'C:\\x.zip', sum: good });
   assert.ok(script.includes("-ne 'it''s'") && script.includes("$d.BusType -ne 'USB'") && script.includes('$d.IsBoot'));
-  assert.ok(script.indexOf('exit 2') < script.indexOf('Clear-Disk'));
+  assert.ok(script.indexOf('exit 2') < script.indexOf('Clear-Disk') && script.indexOf('exit 3') < script.indexOf('Clear-Disk'));
+  assert.ok(script.indexOf("$ErrorActionPreference='Stop'") < script.indexOf('Get-Disk'), 'a failed check would be carried past');
   assert.throws(() => usb.writeScript({ number: '2; Clear-Disk 0', id: 'a', size: 1, file: 'x', sum: good }));
 });
 
