@@ -1,4 +1,4 @@
-// The overnight check: every test here, then a restart into Memtest86+, which saves to the stick.
+// The overnight check: every test here, then a restart into the memory test, which saves to the stick.
 const fs = require('fs');
 const path = require('path');
 
@@ -18,11 +18,11 @@ function overnight({ engine, stick, run, saved, files = fs }) {
       await engine.start(null, 'full', false);
       saved();
       if (cancelled) return 'stopped';
-      // Memtest86+ is not signed for Secure Boot, and Secure Boot is left as it is.
-      if (engine.data().parts?.bios?.secureBoot !== false) { note('Memtest86+ not run: Secure Boot is on'); return 'secure'; }
+      // The memory test is not signed for Secure Boot, and Secure Boot is left as it is.
+      if (engine.data().parts?.bios?.secureBoot !== false) { note('Overnight memory test not run: Secure Boot is on'); return 'secure'; }
       // Start from this stick once more, this time only. No boot order or BIOS setting is changed.
       const boot = (await run('efibootmgr', [])).out.match(/^BootCurrent:\s*([0-9A-Fa-f]{4})/m)?.[1];
-      if (!boot || !(await run('efibootmgr', ['-n', boot])).ok) { note('Could not restart into Memtest86+: choose it in the stick\u2019s start menu'); return 'manual'; }
+      if (!boot || !(await run('efibootmgr', ['-n', boot])).ok) { note('Could not restart into the memory test: choose it in the stick\u2019s start menu'); return 'manual'; }
       files.writeFileSync(path.join(stick, 'boot', 'grub', 'grubenv'), grubenv('memtest-night'));
       await run('sync', []);
       await run('systemctl', ['reboot']);

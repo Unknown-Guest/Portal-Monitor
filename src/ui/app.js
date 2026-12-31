@@ -1,4 +1,4 @@
-const TABS = [['processes', 'Processes'], ['startup', 'Startup'], ['monitor', 'Monitor'], ['history', 'History'], ['test', 'Test'], ['settings', 'Settings']];
+const TABS = [['processes', 'Processes'], ['startup', 'Startup'], ['monitor', 'Monitor'], ['history', 'History'], ['test', 'PC health'], ['settings', 'Settings']];
 const COLUMNS = [['name', 'Name'], ['cpu', 'CPU'], ['mem', 'Memory'], ['gpu', 'GPU'], ['disk', 'Disk'], ['net', 'Net']];
 const SPANS = [[5, '5 min'], [15, '15 min'], [60, '1 hour'], [360, '6 hours'], [1440, '24 hours'], [4320, '3 days'], [10080, '7 days'], [43200, '30 days']];
 const HOURS_TEXT = { 1: '1 hour', 6: '6 hours', 12: '12 hours', 24: '24 hours', 72: '3 days', 168: '7 days', 336: '14 days', 720: '30 days' };
@@ -287,9 +287,9 @@ function paint() {
 document.addEventListener('pointerdown', () => { held = true; });
 document.addEventListener('pointerup', () => setTimeout(() => { held = false; }, 50));
 
-// The USB system is the Test page and a way to turn the PC off.
+// The USB system is the PC health page and a way to turn the PC off.
 function usbScreen() {
-  TABS.splice(0, TABS.length, ['test', 'Test']);
+  TABS.splice(0, TABS.length, ['test', 'PC health']);
   tab = 'test';
   const power = (label, what) => button(label, () => ask(`${label}?`, '', label, () => act('power', what)));
   $('#rail').append(el('div', { className: 'power' }, power('Restart', 'restart'), power('Shut down', 'off')));

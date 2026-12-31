@@ -1,9 +1,10 @@
-// Reads the reports Memtest86+ saves to the stick (MT86P_NN.TXT) and finds this PC's latest one.
+// Reads the reports the overnight memory test (built on Memtest86+) saves to the stick (PMMEM_NN.TXT)
+// and finds this PC's latest one.
 const fs = require('fs');
 const path = require('path');
 
 function parse(text) {
-  if (!/^Memtest86\+ v\S+ Report/.test(text)) return null;
+  if (!/^Portal Memory Test \S+ Report/.test(text)) return null;
   const field = (name) => text.match(new RegExp(`^${name}: (.*?)\\r?$`, 'm'))?.[1].trim() || '';
   const errors = Number(field('Errors')), passes = Number(field('Passes completed'));
   if (field('Errors') === '' || !Number.isFinite(errors) || !Number.isFinite(passes)) return null;
@@ -16,7 +17,7 @@ const same = (a, b) => a.replace(/\s+/g, ' ').trim().toLowerCase() === b.replace
 // The stick goes from PC to PC, so only a report naming this board (and its serial, if it has one) counts.
 function reports(folder, pc) {
   let names = [];
-  try { names = fs.readdirSync(folder).filter((n) => /^mt86p_\d\d\.txt$/i.test(n)); } catch { return []; }
+  try { names = fs.readdirSync(folder).filter((n) => /^pmmem_\d\d\.txt$/i.test(n)); } catch { return []; }
   return names.map((file) => {
     try { const r = parse(fs.readFileSync(path.join(folder, file), 'latin1')); return r && { ...r, file }; } catch { return null; }
   }).filter((r) => r && same(r.board, pc.board || '') && same(r.serial, pc.serial || ''))
@@ -26,10 +27,10 @@ function reports(folder, pc) {
 function judge(r) {
   const passes = `${r.passes} ${r.passes === 1 ? 'pass' : 'passes'}`;
   if (r.errors) {
-    return { status: 'fail', detail: `${r.errors} ${r.errors === 1 ? 'error' : 'errors'} in Memtest86+`, next: 'Back up. Test the RAM, one stick at a time',
+    return { status: 'fail', detail: `${r.errors} ${r.errors === 1 ? 'error' : 'errors'} in the overnight memory test`, next: 'Back up. Test the RAM, one stick at a time',
       facts: r.failing.map((name) => `Failed: ${name}`) };
   }
-  if (!r.passes) return { status: 'none', detail: 'Memtest86+ did not finish a pass', next: '' };
-  return { status: 'pass', detail: `Memtest86+: ${passes}, no errors`, next: '' };
+  if (!r.passes) return { status: 'none', detail: 'The overnight memory test did not finish a pass', next: '' };
+  return { status: 'pass', detail: `Overnight memory test: ${passes}, no errors`, next: '' };
 }
 module.exports = { parse, reports, judge };

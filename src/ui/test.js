@@ -1,4 +1,4 @@
-// The Test page. The hands-on tests run here; everything else is run by the app and shown here.
+// The PC health page. The hands-on tests run here; everything else is run by the app and shown here.
 const RESULT = { pass: 'Pass', fail: 'Fail', suspect: 'Suspected', none: 'Not tested' };
 let hideSerials = false, drawn = -1;
 

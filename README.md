@@ -23,7 +23,7 @@ History stays on the PC. The only downloads are app updates from this repository
 
 ## Testing the hardware
 
-The **Test** tab runs a quick check, a full check, or one component at a time. A result is Pass only when the
+The **PC health** tab runs a quick check, a full check, or one component at a time. A result is Pass only when the
 whole of that test ran; anything partly tested says Not tested. Drives are only ever read. Load tests stop at
 95 °C (processor) or 90 °C (graphics card), or lower if set in Settings, and when Stop is pressed or the app closes.
 
@@ -32,12 +32,12 @@ dumps. It takes a few fixed commands and nothing else.
 
 ## Testing from a USB stick
 
-For a PC that will not start. **Test > USB stick** downloads the USB system, checks its fingerprint and writes it
+For a PC that will not start. **PC health > USB stick** downloads the USB system, checks its fingerprint and writes it
 to a USB drive of 4 GB or more, erasing it. Start the other PC from the stick with its boot menu key. It opens
-the same Test page, only ever reads that PC's drives, and saves its report to the stick. **USB reports** opens
+the same PC health page, only ever reads that PC's drives, and saves its report to the stick. **USB reports** opens
 those reports on a working PC.
 
-**Overnight check** runs the full check, then restarts into Memtest86+, which saves its report to the stick after
+**Overnight check** runs the full check, then restarts into its own memory test (built on the free, open-source Memtest86+), which saves its report to the stick after
 each pass and restarts after four. If the PC then starts Windows, start from the stick again to see the result.
 The **Problem** buttons run only the tests that bear on that kind of trouble.
 
@@ -45,7 +45,7 @@ A part is **Suspected** when there are signs of a fault but no proof: a hardware
 drive that has had to move sectors aside. The stick joins no network. It switches a wired port on with addresses
 and ARP off to see a cable, and only listens for Wi-Fi.
 
-It needs a 64-bit UEFI PC. It starts with Secure Boot on; Memtest86+ needs Secure Boot off.
+It needs a 64-bit UEFI PC. It starts with Secure Boot on; the overnight memory test needs Secure Boot off.
 
 ## If Task Manager will not open
 

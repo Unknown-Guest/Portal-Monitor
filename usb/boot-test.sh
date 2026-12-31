@@ -65,7 +65,7 @@ echo 'The Windows drive is byte for byte as it was'
 ls reports/*/ && cp reports/*/screen.png reports/*/report.html . 
 
 echo '--- Secure Boot off: the overnight memory test ---'
-# The request the app leaves for GRUB, then one pass instead of four: Memtest86+ should save its
+# The request the app leaves for GRUB, then one pass instead of four: the memory test should save its
 # report to the stick and restart by itself, which ends the virtual PC.
 make_stick memtest.img
 sed -e 's/timeout=5/timeout=1/' -e 's/pmpasses=4/pmpasses=1/' "$tree"/boot/grub/grub.cfg > grub.cfg
@@ -82,7 +82,7 @@ echo 'screendump memtest.ppm' >&3 || true
 wait $running || true
 exec 3>&-
 [ -f memtest.ppm ] && sudo chmod a+r memtest.ppm && python3 -c 'from PIL import Image; Image.open("memtest.ppm").save("memtest.png")'
-mcopy -i memtest.img@@1M ::/MT86P_01.TXT memtest.log || { echo 'Memtest86+ saved no report'; exit 1; }
+mcopy -i memtest.img@@1M ::/PMMEM_01.TXT memtest.log || { echo 'The memory test saved no report'; exit 1; }
 cat memtest.log
 node -e 'const m=require(process.argv[1]); const r=m.parse(require("fs").readFileSync("memtest.log","latin1")); if(!r||r.passes<1||r.errors) throw new Error(JSON.stringify(r)); console.log("memory test report read:", m.judge(r).detail)' "$OLDPWD"/src/core/memtest.js
 mcopy -i memtest.img@@1M ::/boot/grub/grubenv grubenv.after

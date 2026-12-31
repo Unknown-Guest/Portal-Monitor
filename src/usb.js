@@ -1,4 +1,4 @@
-// Portal Monitor as the USB system runs it: full screen, the Test page only, on whatever PC the stick
+// Portal Monitor as the USB system runs it: full screen, the PC health page only, on whatever PC the stick
 // has started. Everything is saved to the stick. Nothing goes anywhere else.
 const path = require('path');
 const fs = require('fs');

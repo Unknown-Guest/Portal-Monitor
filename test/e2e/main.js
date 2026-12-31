@@ -73,7 +73,7 @@ module.exports = async ({ app, win, api, history, test, overlay, alert }) => {
     const verdict = (name) => run(`${row(name)}.querySelector('.verdict').textContent`);
     const idle = () => run('!document.querySelector(".card.running") && ![...document.querySelectorAll(".test button")].some((b) => b.disabled)');
     const only = (kind, name) => run(`document.querySelector('[aria-label="${kind} ${name}"]').click()`);
-    await press('Test');
+    await press('PC health');
     await until('the parts', () => run(`!!${row('Drive 0')}`));
     await shot('12-test');
     test.slow = 'ram';
