@@ -163,6 +163,33 @@ module.exports = async ({ app, win, api, history, test, overlay, alert }) => {
     await until('the report', () => fs.existsSync(saved));
     const html = fs.readFileSync(saved, 'utf8');
     assert.ok(html.includes('MEMORY_MANAGEMENT') && !html.includes('AB12CD34') && !html.includes('E1000123'), 'the report is wrong');
+    // Making a USB stick, against a made-up drive, then opening a report a stick saved.
+    fs.mkdirSync(path.join(test.stick, 'reports', 'pc-1a2b3c4d'), { recursive: true });
+    fs.copyFileSync(saved, path.join(test.stick, 'reports', 'pc-1a2b3c4d', 'report.html'));
+    await press('USB stick');
+    await until('the drives', () => run(`!!document.querySelector('[aria-label="Use Example Stick 16GB"]')`));
+    assert.ok(await run(`document.querySelector('[aria-label="Use Old Stick"]').disabled`), 'a drive that is too small can be used');
+    await shot('20-usb-drives');
+    await only('Use', 'Example Stick 16GB');
+    const erase = () => run(`[...document.querySelectorAll('#modal button')].find((b) => b.textContent === 'Erase').disabled`);
+    const type = (text) => run(`(() => { const i = document.querySelector('#modal input'); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input')); })()`);
+    await type('Example');
+    assert.ok(await erase(), 'erase unlocks without the drive name');
+    assert.equal(test.erased, null);
+    await type('example stick 16gb');
+    assert.ok(!await erase());
+    await shot('21-usb-erase');
+    await press('Erase');
+    await until('the stick to be written', () => run(`document.querySelector('#modal h2').textContent === 'USB stick ready'`));
+    assert.ok(test.erased.includes("'USBSTOR-1'") && test.erased.includes('-Number 2'), 'the wrong drive was written');
+    await shot('22-usb-ready');
+    await press('Close');
+    await press('USB reports');
+    await until('the saved report', () => run(`document.querySelector('#modal').textContent.includes('pc-1a2b3c4d')`));
+    await shot('23-usb-reports');
+    await press('Close');
+    fs.rmSync(test.stick, { recursive: true, force: true });
+
     await press('Settings');
     await until('settings', () => run('document.querySelectorAll(".columns .card").length === 6'));
     await shot('07-settings');

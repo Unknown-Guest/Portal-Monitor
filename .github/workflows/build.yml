@@ -2,7 +2,7 @@ name: Build installer
 
 on:
   push:
-    branches: [main]
+    branches: [main, usb]
   pull_request:
   workflow_dispatch:
 
@@ -99,6 +99,9 @@ jobs:
           node test/windows/check.js gone
           if ($LASTEXITCODE -ne 0) { throw 'Task Manager was not restored' }
           if (Get-Service PortalMonitorSensors -ErrorAction SilentlyContinue) { throw 'The service was left behind' }
+      - name: Check the USB maker against a virtual disk
+        timeout-minutes: 10
+        run: node test/windows/usb.js
       - name: Check an installed copy updates itself
         shell: pwsh
         timeout-minutes: 10

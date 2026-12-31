@@ -111,12 +111,83 @@ function testPage() {
   clear.disabled = !!running;
   const tools = el('div', { className: 'tools' }, start('Quick check', 'quick', 'primary'), start('Full check', 'full'),
     running ? button('Stop', () => act('testStop'), 'danger') : null, el('span', { className: 'grow' }),
+    ...(state.usb ? [] : [button('USB stick', () => usbStick()), button('USB reports', () => usbReports())]),
     el('label', { className: 'hide' }, 'Hide serials', toggle(hideSerials, (v) => { hideSerials = v; }, 'Hide serials')),
     clear, button('Save report', async () => { const where = await act('testReport', hideSerials); if (state.usb && where) toast(`Saved to the stick: ${where}`); }));
   const atRisk = t.components.some((c) => (c.id.startsWith('drive:') || c.id === 'ram') && t.results[c.id]?.status === 'fail');
   const groups = ['History', 'Hardware', 'Hands-on'].map((g) => [el('h2', { className: 'group' }, g), el('div', { className: 'rows' }, t.components.filter((c) => c.group === g).map(testRow))]);
   return [tools, running ? runningCard(running) : null, atRisk ? el('div', { className: 'banner' }, 'Back up your files now') : null,
     verdictCard(t.verdict), guideCard(t.guide, !!running), ...groups.flat()];
+}
+
+// ---------- the test USB stick ----------
+const BOOT_KEYS = [['ASRock', 'F11'], ['ASUS', 'F8'], ['Acer', 'F12'], ['Dell', 'F12'], ['Gigabyte', 'F12'], ['HP', 'F9'], ['Lenovo', 'F12'], ['MSI', 'F11']];
+const box = (...kids) => { $('#modal').replaceChildren(el('div', { className: 'box wide' }, ...kids)); $('#modal').hidden = false; };
+const size = (n) => `${(n / 1e9).toFixed(1)} GB`;
+let watching = false;
+
+async function usbStick() {
+  const job = await act('usbJob');
+  if (job && !job.done) return usbProgress();
+  box(el('h2', {}, 'USB stick'), el('p', { className: 'detail' }, 'Looking'));
+  const found = await act('usbDrives');
+  if (!found) return closeModal();
+  const rows = found.drives.map((d) => {
+    const pick = button('Use', () => usbConfirm(d), 'small');
+    pick.disabled = d.small || !!found.problem;
+    pick.setAttribute('aria-label', `Use ${d.name}`);
+    return el('div', { className: 'item' }, el('span', { className: 'grow' }, d.name, el('small', {}, [size(d.size), d.letters.map((l) => `${l}:`).join(' '), d.small ? 'Too small' : ''].filter(Boolean).join(' \u00b7 '))), pick);
+  });
+  box(el('h2', {}, 'USB stick'), found.problem ? el('b', { className: 'next bad' }, found.problem) : el('p', { className: 'detail' }, `Version ${found.version} \u00b7 ${size(found.size)} download`),
+    el('div', { className: 'rows' }, rows.length ? rows : el('div', { className: 'item' }, 'No USB drive found')),
+    el('div', { className: 'row' }, button('Close', closeModal), button('Refresh', usbStick, 'primary')));
+}
+
+function usbConfirm(d) {
+  const typed = el('input', { type: 'text', autocomplete: 'off', spellcheck: false });
+  typed.setAttribute('aria-label', 'Drive name');
+  const erase = button('Erase', async () => { erase.disabled = true; await act('usbMake', d.number, d.id, typed.value); if (await act('usbJob')) usbProgress(); else erase.disabled = false; }, 'danger');
+  erase.disabled = true;
+  typed.oninput = () => { erase.disabled = typed.value.trim().toLowerCase() !== d.name.toLowerCase(); };
+  box(el('h2', {}, `Erase ${d.name}?`), el('b', { className: 'next bad' }, `Everything on this ${size(d.size)} drive is deleted`),
+    el('label', { className: 'pick' }, `Type ${d.name}`, typed), el('div', { className: 'row' }, button('Cancel', usbStick), erase));
+  typed.focus();
+}
+
+async function usbProgress() {
+  if (watching) return;
+  watching = true;
+  let hidden = false;
+  for (;;) {
+    const job = await act('usbJob');
+    if (!job) break;
+    if (job.error) { box(el('h2', {}, 'USB stick'), el('b', { className: 'next bad' }, job.error), el('div', { className: 'row' }, button('Close', closeModal), button('Try again', usbStick, 'primary'))); break; }
+    if (job.done) {
+      box(el('h2', {}, 'USB stick ready'), el('h3', {}, 'Boot menu key'),
+        el('div', { className: 'bootkeys' }, BOOT_KEYS.map(([maker, key]) => el('div', {}, el('span', {}, maker), el('b', {}, key)))),
+        el('div', { className: 'row' }, button('Close', closeModal, 'primary')));
+      break;
+    }
+    if (!hidden) {
+      const fill = el('i', {});
+      fill.style.width = `${job.percent}%`;
+      box(el('h2', {}, job.name || 'USB stick'), el('p', { className: 'detail' }, `${job.stage}${job.percent ? ` ${job.percent}%` : ''}`), el('div', { className: 'bar' }, fill),
+        el('div', { className: 'row' }, button('Hide', () => { hidden = true; closeModal(); })));
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  watching = false;
+}
+
+async function usbReports() {
+  const list = await act('usbReports');
+  if (!list) return;
+  const rows = list.map((r) => {
+    const open = button('Open', () => act('usbOpenReport', r.id), 'small');
+    return el('div', { className: 'item' }, el('span', { className: 'grow' }, new Date(r.when).toLocaleString(), el('small', {}, r.pc)), open);
+  });
+  box(el('h2', {}, 'USB reports'), el('div', { className: 'rows' }, rows.length ? rows : el('div', { className: 'item' }, 'No stick with reports found')),
+    el('div', { className: 'row' }, button('Close', closeModal), button('Choose file', () => act('usbOpenReport', null)), button('Refresh', usbReports, 'primary')));
 }
 
 // ---------- hands-on tests ----------

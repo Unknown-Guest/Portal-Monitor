@@ -150,3 +150,7 @@ h2.group{margin:18px 0 4px;font-size:11px;letter-spacing:4px;text-transform:uppe
 .box.wide{max-height:88vh;overflow:auto}
 
 #rail .power{display:flex;flex-direction:column;gap:10px;margin-top:auto;padding:14px}
+.bootkeys{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px}
+.bootkeys div{display:flex;justify-content:space-between;border:1px solid rgba(255,255,255,.2);padding:8px 10px;font-size:12px}
+.box input[type=text]{font:inherit;color:var(--white);background:#000;border:1px solid var(--white);border-radius:0;min-height:36px;padding:6px 8px}
+.box .rows{max-height:45vh;overflow:auto}

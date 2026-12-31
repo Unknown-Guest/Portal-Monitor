@@ -46,7 +46,7 @@ function createLinux({ root = '/', run = exec } = {}) {
 
   // Internal drives only are tested: anything on USB, including this stick, is marked so.
   async function parts() {
-    const drives = (await disks()).filter((x) => x.type === 'disk' && x.size > 0 && !/^(loop|ram|zram|fd|sr)/.test(x.name));
+    const drives = (await disks()).filter((x) => x.type === 'disk' && x.size >= 64e6 && !/^(loop|ram|zram|fd|sr)/.test(x.name));
     return {
       cpu: read('proc/cpuinfo').match(/model name\s*:\s*(.*)/)?.[1].trim() || '',
       board: `${dmi('board_vendor')} ${dmi('board_name')}`.trim(),

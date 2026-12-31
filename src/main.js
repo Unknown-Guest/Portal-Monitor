@@ -18,6 +18,7 @@ const { createEngine } = require('./core/engine');
 const { gpuTest } = require('./core/gpu');
 const testRunner = require('./core/runner');
 const diagnose = require('./core/diagnose');
+const usbmaker = require('./core/usbmaker');
 const { report } = require('./core/report');
 const ps = require('./core/powershell');
 
@@ -205,6 +206,26 @@ function start() {
     bound = globalShortcut.register(want, onKey) ? want : null;
   }
 
+  // --- the test USB stick ---
+  const maker = usbmaker.createMaker({
+    ask: test ? test.ask : ps.run, elevated: test ? test.elevated : ps.elevated, fetch: test ? test.fetch : (...a) => electron.net.fetch(...a),
+    dir: path.join(dataDir, 'usb'), every: test ? 100 : 2000,
+  });
+  let found = [];
+  const findReports = async () => {
+    const roots = test ? [test.stick] : [JSON.parse((await ps.run(usbmaker.STICKS)) || '[]')].flat().map((d) => `${d}\\`);
+    return (found = usbmaker.reports(roots));
+  };
+  // A report is a page from a stick, so it is shown with scripts off and no way out of it.
+  const showReport = (file) => {
+    const view = new BrowserWindow({ width: 900, height: 800, backgroundColor: '#000000', icon: page('icon.png'), webPreferences: { javascript: false, sandbox: true, contextIsolation: true, partition: 'report' } });
+    view.setMenu(null);
+    view.webContents.session.webRequest.onBeforeRequest((d, done) => done({ cancel: !d.url.startsWith('file:') }));
+    view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    view.webContents.on('will-navigate', (e) => e.preventDefault());
+    view.loadFile(file).catch(() => view.close());
+  };
+
   const exe = app.getPath('exe');
   const api = {
     state,
@@ -261,6 +282,25 @@ function start() {
       const to = test ? { filePath: path.join(dataDir, 'report.html') } : await dialog.showSaveDialog(win, { defaultPath: 'PortalMonitor report.html', filters: [{ name: 'Report', extensions: ['html'] }] });
       if (to.canceled || !to.filePath) return false;
       fs.writeFileSync(to.filePath, report(engine.data(), engine.view().components, { hideSerials: !!hideSerials }));
+      return true;
+    },
+    usbDrives: async () => {
+      const drives = await maker.list();
+      try { const r = await maker.release(); return { drives, version: r.version, size: r.size }; } catch (e) { return { drives, problem: e.message }; }
+    },
+    usbMake: (number, id, typed) => maker.start(Number(number), String(id), String(typed)),
+    usbJob: () => maker.job(),
+    usbReports: async () => (await findReports()).map((r, i) => ({ id: i, pc: r.pc, when: r.when })),
+    // Only a report that was just listed, or one picked in Windows' own file box.
+    usbOpenReport: async (id) => {
+      if (id === null || id === undefined) {
+        const picked = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Report', extensions: ['html'] }] });
+        if (picked.canceled) return false;
+        showReport(picked.filePaths[0]);
+      } else {
+        if (!found[id]) throw new Error('That report has gone');
+        showReport(found[id].file);
+      }
       return true;
     },
     checkUpdates: () => updates.check(),

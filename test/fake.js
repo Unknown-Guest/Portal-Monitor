@@ -17,6 +17,9 @@ module.exports = () => {
         gpus: [{ name: 'Example GPU 16GB', memory: 16 * 1024 * M, driver: '32.0.15' }],
         drives: [{ id: 0, model: 'Example SSD 2TB', serial: 'E1000123', size: 2e12, type: 'SSD', bus: 'NVMe', health: 'Healthy' }], faults: [], battery: false });
       if (is('HISTORY')) return JSON.stringify({ crashes: [{ time: t - 5 * hour, text: '0x0000001a (0x1, 0x2, 0x3, 0x4)' }, { time: t - 30 * hour, text: '0x00000050 (0x1, 0x2, 0x3, 0x4)' }, { time: t - 80 * hour, text: '0x0000012b (0x1, 0x2, 0x3, 0x4)' }], power: [], whea: [], disk: 0, memory: [], updates: [{ time: t - 90 * hour, name: 'Example display driver 32.0' }] });
+      const maker = require('../src/core/usbmaker');
+      if (script === maker.DRIVES) return JSON.stringify([{ number: 2, id: 'USBSTOR-1', name: 'Example Stick 16GB', size: 15.6e9, letters: ['E'], readOnly: false }, { number: 3, id: 'USBSTOR-2', name: 'Old Stick', size: 1e9, letters: [], readOnly: false }]);
+      if (script.includes('PORTALPC')) return String(fake.written += 30);
       if (is('NETWORK')) return JSON.stringify({ adapters: [{ name: 'Example Wi-Fi', up: true, speed: '866.7 Mbps' }], router: true });
       if (is('USB')) {
         const here = [{ id: 'USB\\VID_1\\A', name: 'Example Mouse', port: 'Port 1, hub 1' }];
@@ -45,6 +48,15 @@ module.exports = () => {
         close: () => stopped?.(new Error('The test stopped')),
       };
     },
+    written: 0, erased: null,
+    // The download and the admin part of making a stick.
+    fetch: async (url) => {
+      const zip = Buffer.alloc(100, 7), sum = require('crypto').createHash('sha256').update(zip).digest('hex');
+      if (url.includes('/releases')) return new Response(JSON.stringify([{ tag_name: 'v1.0.1', assets: [] }, { tag_name: 'usb-1.0.3', assets: [{ name: 'PortalMonitorUSB.zip', size: 100, browser_download_url: 'zip' }, { name: 'PortalMonitorUSB.zip.sha256', browser_download_url: 'sum' }] }]));
+      return new Response(url === 'sum' ? `${sum}  PortalMonitorUSB.zip` : zip);
+    },
+    elevated: async (script) => { fake.erased = script; await new Promise((r) => setTimeout(r, 1200)); },
+    stick: require('path').join(require('os').tmpdir(), 'pm-fake-stick'),
     gpu: { run: async () => ({ errors: 0, bytes: 1024 * M }), stop: () => {} },
     frame() {
       n++;

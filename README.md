@@ -30,6 +30,16 @@ whole of that test ran; anything partly tested says Not tested. Drives are only 
 The tests run in a second copy of the helper, which asks for admin only for drives, the file system and crash
 dumps. It takes a few fixed commands and nothing else.
 
+## Testing from a USB stick
+
+For a PC that will not start. **Test > USB stick** downloads the USB system, checks its fingerprint and writes it
+to a USB drive of 4 GB or more, erasing it. Start the other PC from the stick with its boot menu key. It opens
+the same Test page, only ever reads that PC's drives, and saves its report to the stick. **USB reports** opens
+those reports on a working PC.
+
+It needs a 64-bit UEFI PC. It starts with Secure Boot on; the overnight memory test in its start menu needs
+Secure Boot off.
+
 ## If Task Manager will not open
 
 This can only happen if "Open with Ctrl+Shift+Esc" was on and the app's folder was deleted by hand. Run
@@ -44,3 +54,5 @@ this in PowerShell as administrator:
     npm start
 
 Every push to `main` is tested, built into an installer on Windows and published as a release.
+Changes to the USB system also build its image, boot it in a virtual PC with Secure Boot on, and publish it as
+a separate `usb-` release, which the app downloads from.
