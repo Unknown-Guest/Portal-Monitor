@@ -83,14 +83,14 @@ ls -l "$out"
 
 # ---------- source code ----------
 chroot chroot dpkg-query -W -f='${source:Package}=${source:Version}\n' | sort -u > "$out"/USB-SOURCES.txt
-sed 's/^Types: deb$/Types: deb deb-src/' -i /etc/apt/sources.list.d/debian.sources
-printf 'Types: deb-src\nURIs: http://deb.debian.org/debian http://deb.debian.org/debian-security\nSuites: trixie trixie-updates\nComponents: main non-free-firmware\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n' > /etc/apt/sources.list.d/src.sources
-printf 'Types: deb-src\nURIs: http://deb.debian.org/debian-security\nSuites: trixie-security\nComponents: main non-free-firmware\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n' > /etc/apt/sources.list.d/security-src.sources
-apt-get update -qq || true
+key=$(ls /usr/share/keyrings/debian-archive-keyring.[pg]?? | head -1)
+rm -f /etc/apt/sources.list.d/* /etc/apt/sources.list
+printf 'Types: deb-src\nURIs: http://deb.debian.org/debian\nSuites: trixie trixie-updates\nComponents: main non-free-firmware\nSigned-By: %s\n\nTypes: deb-src\nURIs: http://deb.debian.org/debian-security\nSuites: trixie-security\nComponents: main non-free-firmware\nSigned-By: %s\n' "$key" "$key" > /etc/apt/sources.list.d/src.sources
+apt-get update -qq
 mkdir -p /sources && cd /sources
 missing=0
 while read -r one; do
-  apt-get source --download-only -qq "$one" >/dev/null 2>&1 || { echo "No source for $one"; missing=$((missing + 1)); }
+  apt-get source --download-only -qq "$one" >/dev/null 2>/tmp/source.err || { echo "No source for $one: $(tail -1 /tmp/source.err)"; missing=$((missing + 1)); }
 done < "$out"/USB-SOURCES.txt
 [ "$missing" = 0 ] || { echo "$missing sources missing"; exit 1; }
 tar -cf - . | split -b 1900m - "$out"/usb-sources.tar.part-
