@@ -3,7 +3,9 @@ const d = require('./diagnose');
 const { explain } = require('./explain');
 
 const escape = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const WORD = { pass: 'PASS', fail: 'FAIL', none: 'NOT TESTED' };
+const WORD = { pass: 'PASS', fail: 'FAIL', suspect: 'SUSPECTED', none: 'NOT TESTED' };
+// "Highest: CPU 78°C · CPU Fan 1400 RPM"
+const highest = (p) => [...Object.entries(p?.temps || {}).map(([k, v]) => `${k.toUpperCase()} ${v}\u00b0C`), ...Object.entries(p?.fans || {}).map(([k, v]) => `${k} ${v} RPM`)].join(' \u00b7 ');
 const when = (t) => new Date(t).toISOString().slice(0, 16).replace('T', ' ');
 
 function report(data, components, { hideSerials, now = Date.now() } = {}) {
@@ -12,7 +14,8 @@ function report(data, components, { hideSerials, now = Date.now() } = {}) {
   const table = (head, rows) => (rows.length ? `<table><tr>${head.map((h) => `<th>${escape(h)}</th>`).join('')}</tr>${rows.map((r) => `<tr>${r.map((c) => `<td>${escape(c)}</td>`).join('')}</tr>`).join('')}</table>` : '<p>None</p>');
   const results = components.map((c) => {
     const r = data.results[c.id];
-    return [c.title, WORD[r?.status || 'none'], r?.detail || '', r?.next || '', r ? when(r.at) : ''];
+    const found = [r?.detail, highest(r?.peaks) && `Highest: ${highest(r.peaks)}`, r?.was && `Was: ${WORD[r.was]}`].filter(Boolean).join(' \u00b7 ');
+    return [c.title, WORD[r?.status || 'none'], found, r?.next || '', r ? when(r.at) : ''];
   });
   const crashes = d.crashList(data.history, data.dumps).map((c) => [when(c.time), c.code, c.name, c.part]);
   const points = (tag, list) => `<${tag}>${list.map((x) => `<li>${escape(x)}</li>`).join('')}</${tag}>`;

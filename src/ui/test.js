@@ -1,5 +1,5 @@
 // The Test page. The hands-on tests run here; everything else is run by the app and shown here.
-const RESULT = { pass: 'Pass', fail: 'Fail', none: 'Not tested' };
+const RESULT = { pass: 'Pass', fail: 'Fail', suspect: 'Suspected', none: 'Not tested' };
 let hideSerials = false, drawn = -1;
 
 const span = (s) => (s === null || s === undefined ? '' : s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : s >= 60 ? `${Math.ceil(s / 60)} min` : `${Math.round(s)} s`);
@@ -32,6 +32,12 @@ function details(c, x) {
   return b;
 }
 
+// The highest temperatures and fan speeds seen while a test ran.
+function highest(p) {
+  const all = [...Object.entries(p?.temps || {}).map(([k, v]) => `${k.toUpperCase()} ${temp(v)}`), ...Object.entries(p?.fans || {}).map(([k, v]) => `${k} ${v} RPM`)];
+  return all.length ? `Highest: ${all.join(' \u00b7 ')}` : '';
+}
+
 function testRow(c) {
   const t = state.test, r = t.results[c.id], busy = !!t.running, now = t.running?.id === c.id;
   const run = (label, mode) => {
@@ -44,8 +50,10 @@ function testRow(c) {
   return el('div', { className: `item test ${r?.status || 'none'}` },
     el('b', { className: 'verdict' }, now ? 'Testing' : RESULT[r?.status || 'none']),
     el('span', { className: 'grow' }, c.title,
-      el('small', {}, detailsOf(c)), r ? el('small', { className: 'found' }, r.detail) : null, r?.next ? el('small', { className: 'next' }, r.next) : null),
-    el('span', { className: 'runs' }, t.explained[c.id] ? details(c, t.explained[c.id]) : null, c.timed ? [run('Quick', 'quick'), run('Full', 'full')] : run('Test', 'full')));
+      el('small', {}, detailsOf(c)), r ? el('small', { className: 'found' }, r.detail) : null, highest(r?.peaks) ? el('small', {}, highest(r.peaks)) : null,
+      r?.was ? el('small', {}, `Was: ${RESULT[r.was]}`) : null, r?.next ? el('small', { className: 'next' }, r.next) : null),
+    el('span', { className: 'runs' }, t.explained[c.id] ? details(c, t.explained[c.id]) : null,
+      c.outside ? null : c.timed ? [run('Quick', 'quick'), run('Full', 'full')] : run('Test', 'full')));
 }
 
 // Everything about one fault.
@@ -61,13 +69,13 @@ function showWhy(x) {
 
 function verdictCard(v) {
   if (!v) return null;
-  const tally = [v.fail ? `${v.fail} failed` : null, `${v.pass} passed`, `${v.none} not tested`].filter(Boolean).join(' \u00b7 ');
+  const tally = [v.fail ? `${v.fail} failed` : null, v.suspect ? `${v.suspect} suspected` : null, `${v.pass} passed`, `${v.none} not tested`].filter(Boolean).join(' \u00b7 ');
   return el('div', { className: `card verdicts${v.part ? ' fail' : ''}` },
     el('h2', {}, v.part ? (v.suspected ? 'Suspected fault' : 'Likely fault') : 'No fault found'),
     v.part ? el('strong', {}, v.part) : null,
     v.next ? el('b', { className: 'next' }, v.next) : null,
     v.id && state.test.explained[v.id] ? explanation(state.test.explained[v.id]) : null,
-    v.also?.length ? el('span', { className: 'detail' }, `Also failed: ${v.also.join(', ')}`) : null,
+    v.also?.length ? el('span', { className: 'detail' }, `Also: ${v.also.join(', ')}`) : null,
     el('span', { className: 'detail' }, tally));
 }
 
@@ -109,14 +117,22 @@ function testPage() {
   };
   const clear = button('Clear', () => ask('Clear all results?', '', 'Clear', () => act('testClear')));
   clear.disabled = !!running;
-  const tools = el('div', { className: 'tools' }, start('Quick check', 'quick', 'primary'), start('Full check', 'full'),
+  // On the stick, one press runs everything and then the overnight memory test.
+  const night = state.usb ? button('Overnight check', () => ask('Run the overnight check?', '', 'Start', () => act('overnight')), 'primary') : null;
+  if (night) night.disabled = !!running;
+  const picker = t.problems ? el('div', { className: 'tools' }, el("span", { className: "detail" }, "Problem"), Object.entries(t.problems).map(([name, ids]) => {
+    const b = button(name, () => begin(ids, 'full'));
+    b.disabled = !!running || !ids.length;
+    return b;
+  })) : null;
+  const tools = el('div', { className: 'tools' }, night, start('Quick check', 'quick', night ? '' : 'primary'), start('Full check', 'full'),
     running ? button('Stop', () => act('testStop'), 'danger') : null, el('span', { className: 'grow' }),
     ...(state.usb ? [] : [button('USB stick', () => usbStick()), button('USB reports', () => usbReports())]),
     el('label', { className: 'hide' }, 'Hide serials', toggle(hideSerials, (v) => { hideSerials = v; }, 'Hide serials')),
     clear, button('Save report', async () => { const where = await act('testReport', hideSerials); if (state.usb && where) toast(`Saved to the stick: ${where}`); }));
   const atRisk = t.components.some((c) => (c.id.startsWith('drive:') || c.id === 'ram') && t.results[c.id]?.status === 'fail');
   const groups = ['History', 'Hardware', 'Hands-on'].map((g) => [el('h2', { className: 'group' }, g), el('div', { className: 'rows' }, t.components.filter((c) => c.group === g).map(testRow))]);
-  return [tools, running ? runningCard(running) : null, atRisk ? el('div', { className: 'banner' }, 'Back up your files now') : null,
+  return [tools, picker, running ? runningCard(running) : null, atRisk ? el('div', { className: 'banner' }, 'Back up your files now') : null,
     verdictCard(t.verdict), guideCard(t.guide, !!running), ...groups.flat()];
 }
 
@@ -214,7 +230,8 @@ async function devices() {
 }
 async function tellDevices() {
   const found = await devices();
-  await act('testDevices', { speakers: found.some((x) => x.kind === 'audiooutput'), microphone: found.some((x) => x.kind === 'audioinput') });
+  await act('testDevices', { speakers: found.some((x) => x.kind === 'audiooutput'), microphone: found.some((x) => x.kind === 'audioinput'),
+    webcam: found.some((x) => x.kind === 'videoinput'), touch: navigator.maxTouchPoints > 0 });
 }
 navigator.mediaDevices?.addEventListener('devicechange', tellDevices);
 tellDevices();
@@ -244,6 +261,55 @@ const SHORT = { Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', Bracke
 const keyName = (c) => SHORT[c] || c.replace(/^(Key|Digit)/, '').replace(/(Left|Right)$/, '').replace('Control', 'Ctrl').replace('Numpad', 'Num ');
 
 const HANDS_ON = {
+  async webcam() {
+    const cameras = (await devices()).filter((x) => x.kind === 'videoinput');
+    if (!cameras.length) return toast('No camera found');
+    let stream = null, open = true;
+    const video = el('video', { autoplay: true, muted: true, playsInline: true });
+    const release = () => { stream?.getTracks().forEach((t) => t.stop()); stream = null; };
+    let update = () => {};
+    const show = async (deviceId) => {
+      release();
+      update(false, 'Waiting for a picture');
+      try {
+        const got = await navigator.mediaDevices.getUserMedia({ video: deviceId ? { deviceId: { exact: deviceId } } : true });
+        if (!open) return got.getTracks().forEach((t) => t.stop());
+        stream = got;
+        video.onplaying = () => update(true, 'Picture received');
+        video.srcObject = got;
+      } catch { update(false, 'This camera could not be opened'); }
+    };
+    update = judge('webcam', 'Webcam', el('div', {}, soundChoice('Camera', cameras, show), video),
+      (s) => (s === 'pass' ? 'Picture seen' : 'No good picture'), () => { open = false; release(); });
+    show();
+  },
+  touch() {
+    // The whole screen in squares, each turning white as a finger reaches it.
+    const across = 12, down = 8, hit = new Set();
+    const cells = Array.from({ length: across * down }, () => el('i', {}));
+    const grid = el('div', { className: 'screen touch', tabIndex: 0 }, cells);
+    const done = () => {
+      grid.remove();
+      const update = judge('touch', 'Touchscreen', el('p', { className: 'detail' }, `${hit.size} of ${cells.length} squares`),
+        () => `${hit.size} of ${cells.length} squares responded`);
+      update(hit.size === cells.length);
+    };
+    const mark = (e) => {
+      if (e.pointerType !== 'touch') return;
+      const at = cells.indexOf(document.elementFromPoint(e.clientX, e.clientY));
+      if (at < 0) return;
+      hit.add(at);
+      cells[at].classList.add('on');
+      if (hit.size === cells.length) done();
+    };
+    grid.addEventListener('pointerdown', (e) => { grid.releasePointerCapture?.(e.pointerId); mark(e); });
+    grid.addEventListener('pointermove', mark);
+    // A mouse click or a key ends it, for a screen that will not respond in places.
+    grid.addEventListener('click', (e) => { if (e.pointerType === 'mouse') done(); });
+    grid.onkeydown = (e) => { e.preventDefault(); done(); };
+    document.body.append(grid);
+    grid.focus();
+  },
   async speakers() {
     const outputs = (await devices()).filter((x) => x.kind === 'audiooutput');
     if (!outputs.length) return toast('No speakers found');

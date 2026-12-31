@@ -102,6 +102,16 @@ const PARTS = {
     causes: ['A missing or broken driver', 'The adapter turned off in the BIOS or Windows', 'A faulty adapter'],
     steps: ['Install the latest network driver from the PC or motherboard maker.', 'Check it is enabled in Windows and the BIOS.'],
   }),
+  boot: () => ({
+    what: 'Something Windows needs in order to start is missing, or its drive is nearly full or unreadable.',
+    causes: ['A damaged Windows installation', 'A failing drive', 'A full drive'],
+    steps: ['Back up your files first.', 'Start from a Windows USB and choose Repair your computer, then Startup Repair.', 'If the drive test also fails, replace the drive.'],
+  }),
+  bios: () => ({
+    what: 'The PC\u2019s clock is wrong.',
+    causes: ['A flat motherboard battery', 'The clock was set wrongly'],
+    steps: ['Set the date and time in the BIOS.', 'If it is wrong again after being unplugged, replace the motherboard battery.'],
+  }),
   hands: () => ({
     what: 'You marked this as not working.',
     causes: ['A cable or port', 'A driver or setting', 'The device itself'],
@@ -142,15 +152,17 @@ function crashes(data) {
 
 function explain(id, data, title) {
   const r = data.results[id];
-  if (r?.status !== 'fail') return null;
+  if (r?.status !== 'fail' && r?.status !== 'suspect') return null;
   const kind = id.split(':')[0];
   let out;
-  if (kind === 'crashes') out = crashes(data);
+  if (kind === 'crashes' && r.status === 'fail') out = crashes(data);
   else {
     // A load test stopped by heat or a restart is about cooling or power, whichever test it was.
-    const about = /^Fan stopped/.test(r.detail) ? 'fan' : /reached/.test(r.detail) ? 'cooling' : /restarted during/.test(r.detail) ? 'power' : kind === 'vram' ? 'gpu' : PARTS[kind] ? kind : 'hands';
+    const about = /^Fan stopped/.test(r.detail) ? 'fan' : /reached/.test(r.detail) ? 'cooling' : /restarted during/.test(r.detail) ? 'power' : kind === 'vram' ? 'gpu' : kind === 'memtest' ? 'ram' : PARTS[kind] ? kind : 'hands';
     const base = PARTS[about](data);
-    out = { ...base, found: [r.detail, ...(r.facts || [])] };
+    // A suspect is only signs, and is said to be.
+    const what = r.status === 'suspect' && kind !== 'bios' ? 'There are signs of a fault here, but not proof.' : base.what;
+    out = { ...base, what, found: [r.detail, ...(r.facts || [])] };
   }
   return { title, what: out.what, found: out.found.filter(Boolean), causes: out.causes.filter(Boolean), steps: out.steps.filter(Boolean) };
 }

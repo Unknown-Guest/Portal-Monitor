@@ -154,3 +154,10 @@ h2.group{margin:18px 0 4px;font-size:11px;letter-spacing:4px;text-transform:uppe
 .bootkeys div{display:flex;justify-content:space-between;border:1px solid rgba(255,255,255,.2);padding:8px 10px;font-size:12px}
 .box input[type=text]{font:inherit;color:var(--white);background:#000;border:1px solid var(--white);border-radius:0;min-height:36px;padding:6px 8px}
 .box .rows{max-height:45vh;overflow:auto}
+/* Signs of a fault, not proof: the failing colour, broken. */
+.test.suspect .verdict{border:1px dashed var(--red);color:var(--red)}
+.test.suspect small.next{color:var(--red)}
+video{display:block;width:100%;max-height:50vh;margin-top:10px;background:#000}
+.screen.touch{display:grid;grid-template-columns:repeat(12,1fr);grid-template-rows:repeat(8,1fr);gap:2px;background:#000;cursor:default;touch-action:none}
+.screen.touch i{border:1px solid #444}
+.screen.touch i.on{background:#fff}

@@ -1,4 +1,4 @@
-Portal Monitor includes these, each under its own licence. None has been modified.
+Portal Monitor includes these, each under its own licence. None has been modified, except where said below.
 
 Electron (MIT) - https://github.com/electron/electron
 electron-updater (MIT) - https://github.com/electron-userland/electron-builder
@@ -16,9 +16,15 @@ The PawnIO driver itself is not included. It is installed separately, if at all,
 
 The USB system (downloaded separately, from the usb releases) is Debian GNU/Linux (https://www.debian.org) with
 Portal Monitor added. It includes the Linux kernel, GNU GRUB, shim, X.Org, smartmontools, dmidecode, pciutils,
-ALSA, Mesa, Memtest86+ and their libraries, mostly under the GPL and LGPL, and device firmware from Debian's
+ALSA, Mesa, stress-ng, stressapptest, efibootmgr, iw, iproute2, libevtx and their libraries, mostly under the GPL and LGPL, and device firmware from Debian's
 non-free-firmware section under each maker's redistribution licence. Every package's licence is on the stick
 at /usr/share/doc/<package>/copyright, and the source of every package is attached to the same release.
+
+It also includes two testers built from source, whose sources are attached to the same release:
+Memtest86+ 9.20 (GPL-2.0) - https://github.com/memtest86plus/memtest86plus - changed by Portal Monitor so it saves
+its report to the stick after each pass, and restarts after a set number of passes.
+memtest_vulkan 0.5.0 (zlib) - https://github.com/GpuZelenograd/memtest_vulkan - unchanged, with the Rust libraries
+it is built from, each under its own licence.
 
 ---- MIT License ----
 Copyright (c) the authors of each MIT library listed above.

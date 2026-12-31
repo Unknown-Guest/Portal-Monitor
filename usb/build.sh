@@ -7,7 +7,7 @@ src=/src
 out=$src/dist/usb
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq live-build gcc libc6-dev xorriso mtools dosfstools zip dpkg-dev >/dev/null
+apt-get install -y -qq live-build gcc libc6-dev make cargo git ca-certificates xorriso mtools dosfstools zip dpkg-dev >/dev/null
 
 mkdir -p /build "$out" && cd /build
 lb config --distribution trixie --archive-areas "main non-free-firmware" \
@@ -33,7 +33,13 @@ mesa-vulkan-drivers
 smartmontools
 dmidecode
 pciutils
-memtest86+
+stress-ng
+stressapptest
+efibootmgr
+iproute2
+iw
+procps
+libevtx-utils
 shim-signed
 grub-efi-amd64-signed
 firmware-linux-free
@@ -43,12 +49,32 @@ firmware-intel-graphics
 firmware-nvidia-graphics
 LIST
 
+# Newer graphics cards and boards need the kernel, Mesa and firmware from Debian's backports.
+mkdir -p config/archives
+echo 'deb http://deb.debian.org/debian trixie-backports main non-free-firmware' > config/archives/backports.list.chroot
+printf 'Package: *\nPin: release n=trixie-backports\nPin-Priority: 500\n' > config/archives/backports.pref.chroot
+
+# ---------- the two testers built here ----------
+# Memtest86+, with our change so it saves its report to the stick by itself.
+git clone -q https://github.com/memtest86plus/memtest86plus.git /build-memtest
+git -C /build-memtest checkout -q d818b2005f8866c9ec67dab086b2ffa45b02639a
+git -C /build-memtest apply "$src"/usb/memtest-autosave.patch
+tar -C / -czf "$out"/memtest86plus-source.tar.gz --exclude=.git build-memtest
+make -C /build-memtest/build/x86_64 >/dev/null
+# memtest_vulkan, for video memory.
+git clone -q https://github.com/GpuZelenograd/memtest_vulkan.git /build-vkmem
+git -C /build-vkmem checkout -q cdd418a7035417e1461f143aa476f6ca35934e47
+(cd /build-vkmem && cargo vendor -q --locked > /tmp/cargo-vendor.toml && mkdir -p .cargo && cp /tmp/cargo-vendor.toml .cargo/config.toml)
+tar -C / -czf "$out"/memtest_vulkan-source.tar.gz --exclude=.git build-vkmem
+(cd /build-vkmem && cargo build -q --release --offline)
+
 app=config/includes.chroot/opt/portal-monitor
 mkdir -p "$app" config/includes.chroot/etc/systemd/system config/hooks/normal
 cp -a "$src"/dist/linux-unpacked/. "$app"/
 gcc -O2 -pthread -o "$app"/resources/pmtest "$src"/usb/pmtest.c
+cp /build-vkmem/target/release/memtest_vulkan "$app"/resources/memtest_vulkan
 cp "$src"/usb/start.sh "$app"/start.sh
-chmod 755 "$app"/start.sh "$app"/portal-monitor "$app"/resources/pmtest
+chmod 755 "$app"/start.sh "$app"/portal-monitor "$app"/resources/pmtest "$app"/resources/memtest_vulkan
 cp "$src"/usb/portal-monitor.service config/includes.chroot/etc/systemd/system/
 cat > config/hooks/normal/0500-portal.hook.chroot <<'HOOK'
 #!/bin/sh
@@ -72,7 +98,9 @@ cp "$tree"/live/initrd* /tmp/initrd.img
 rm -rf "$tree"/live/vmlinuz* "$tree"/live/initrd* "$tree"/isolinux "$tree"/boot/grub/efi.img "$tree"/md5sum.txt "$tree"/sha256sum.txt
 cp /tmp/vmlinuz "$tree"/live/vmlinuz
 cp /tmp/initrd.img "$tree"/live/initrd.img
-cp chroot/boot/memtest86+x64.efi "$tree"/live/memtest.efi
+cp /build-memtest/build/x86_64/mt86plus "$tree"/live/memtest.efi
+# GRUB's memory of a one-off choice: the app writes it, GRUB reads it once.
+{ printf '# GRUB Environment Block\n'; head -c 999 /dev/zero | tr '\0' '#'; } > "$tree"/boot/grub/grubenv
 cp "$src"/usb/grub.cfg "$tree"/boot/grub/grub.cfg
 find "$tree" -type l -delete
 find "$tree" -type f | sed "s|$tree/||" | sort
@@ -85,7 +113,7 @@ ls -l "$out"
 chroot chroot dpkg-query -W -f='${source:Package}=${source:Version}\n' | sort -u > "$out"/USB-SOURCES.txt
 key=$(ls /usr/share/keyrings/debian-archive-keyring.[pg]?? | head -1)
 rm -f /etc/apt/sources.list.d/* /etc/apt/sources.list
-printf 'Types: deb-src\nURIs: http://deb.debian.org/debian\nSuites: trixie trixie-updates\nComponents: main non-free-firmware\nSigned-By: %s\n\nTypes: deb-src\nURIs: http://deb.debian.org/debian-security\nSuites: trixie-security\nComponents: main non-free-firmware\nSigned-By: %s\n' "$key" "$key" > /etc/apt/sources.list.d/src.sources
+printf 'Types: deb-src\nURIs: http://deb.debian.org/debian\nSuites: trixie trixie-updates trixie-backports\nComponents: main non-free-firmware\nSigned-By: %s\n\nTypes: deb-src\nURIs: http://deb.debian.org/debian-security\nSuites: trixie-security\nComponents: main non-free-firmware\nSigned-By: %s\n' "$key" "$key" > /etc/apt/sources.list.d/src.sources
 apt-get update -qq
 mkdir -p /sources && cd /sources
 missing=0

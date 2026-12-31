@@ -1,0 +1,70 @@
+diff --git a/app/config.c b/app/config.c
+index 7ee841a..476de51 100644
+--- a/app/config.c
++++ b/app/config.c
+@@ -295,6 +295,8 @@ static void parse_test_list(const char *params)
+     }
+ }
+ 
++int pm_passes = 0;   // Portal Monitor
++
+ static void parse_option(const char *option, const char *params)
+ {
+     if (option[0] == '\0') return;
+@@ -307,6 +309,8 @@ static void parse_option(const char *option, const char *params)
+     } else if (strncmp(option, "log", 4) == 0) {
+         parse_serial_params(params);
+         enable_tty_log = enable_tty;
++    } else if (strncmp(option, "pmpasses", 9) == 0) {
++        pm_passes = parse_decimal(params, &params);    // Portal Monitor: restart after this many passes
+     } else if (strncmp(option, "maxpasses", 10) == 0) {
+         log_max_passes = parse_decimal(params, &params);
+     } else if (strncmp(option, "newline", 7) == 0) {
+diff --git a/app/config.h b/app/config.h
+index 408857e..19f4e44 100644
+--- a/app/config.h
++++ b/app/config.h
+@@ -92,4 +92,6 @@ void config_menu(bool initial);
+ 
+ void initial_config(void);
+ 
++extern int pm_passes;   // Portal Monitor
++
+ #endif // CONFIG_H
+diff --git a/app/main.c b/app/main.c
+index 769f84c..97eff56 100644
+--- a/app/main.c
++++ b/app/main.c
+@@ -140,6 +140,8 @@ static barrier_t *context_barrier = NULL;
+ spinlock_t  *ui_mutex = NULL;
+ 
+ int         pass_num = 0;
++
++static bool saved_fault = false;   // Portal Monitor
+ int         test_num = 0;
+ 
+ bool        restart = false;
+@@ -1138,6 +1140,13 @@ void main(void)
+             serial_log_event(SLOG_TEST_END);
+         }
+ 
++        // Portal Monitor: keep the first sign of a fault at once, in case the PC does not last the pass.
++        if (!dummy_run && error_count == 0) saved_fault = false;
++        if (!dummy_run && error_count > 0 && !saved_fault) {
++            saved_fault = true;
++            save_results_to_usb();
++        }
++
+         start_test = true;
+         test_num++;
+         if (test_num < NUM_TEST_PATTERNS) {
+@@ -1163,6 +1172,9 @@ void main(void)
+             } else {
+                 display_big_status(false);
+             }
++            // Portal Monitor: write the results to the stick after every pass, with no key to press.
++            save_results_to_usb();
++            if (pm_passes > 0 && pass_num >= pm_passes) reboot();
+         }
+     }
+ }

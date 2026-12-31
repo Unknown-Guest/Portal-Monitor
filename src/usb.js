@@ -9,6 +9,8 @@ const { app, BrowserWindow, ipcMain, Menu } = require('electron');
 const { createLinux } = require('./core/linux');
 const { createEngine } = require('./core/engine');
 const { gpuTest } = require('./core/gpu');
+const { vkMemory } = require('./core/vkmem');
+const overnight = require('./core/overnight');
 const { report } = require('./core/report');
 const diagnose = require('./core/diagnose');
 
@@ -31,7 +33,8 @@ app.whenReady().then(async () => {
     dir,
     openRunner: () => linux.runner({ program: app.isPackaged ? path.join(process.resourcesPath, 'pmtest') : process.env.PORTAL_MONITOR_PMTEST }),
     ask: linux.ask,
-    gpu: gpuTest({ BrowserWindow, ipcMain }),
+    gpu: vkMemory({ program: app.isPackaged ? path.join(process.resourcesPath, 'memtest_vulkan') : process.env.PORTAL_MONITOR_VKMEM || 'memtest_vulkan', cwd: os.tmpdir(), fallback: gpuTest({ BrowserWindow, ipcMain }) }),
+    watch: linux.watch,
     limits: () => ({ cpu: 95, gpu: 90 }),
     bootTime: () => Date.now() - os.uptime() * 1000,
   });
@@ -47,8 +50,13 @@ app.whenReady().then(async () => {
     fs.writeFileSync(path.join(dir, 'report.html'), report(engine.data(), engine.view().components, { hideSerials: !!hideSerials }));
     return `reports/${path.basename(dir)}/report.html`;
   };
+  const night = overnight({ engine, stick, run: (cmd, args) => new Promise((resolve) => execFile(cmd, args, (err, out) => resolve({ ok: !err, out: String(out || '') }))), saved: () => saveReport(false) });
   const api = {
     state,
+    overnight: () => {
+      if (engine.busy()) throw new Error('A test is already running');
+      night.start().catch((e) => { if (win) win.webContents.send('problem', e.message); }).finally(() => tick());
+    },
     testWarnings: (ids, mode) => engine.warnings(ids || null, mode === 'full' ? 'full' : 'quick'),
     testStart: (ids, mode, allowNoTemp) => {
       if (engine.busy()) throw new Error('A test is already running');
@@ -56,7 +64,7 @@ app.whenReady().then(async () => {
         .then(() => saveReport(false), (e) => { if (win) win.webContents.send('problem', e.message); })
         .finally(() => tick());
     },
-    testStop: () => engine.stop(),
+    testStop: () => { night.cancel(); engine.stop(); },
     testClear: () => engine.clear(),
     testDevices: (found) => engine.devices(found),
     testRecord: (id, status, detail) => { engine.record(String(id), String(status), detail); saveReport(false); },
@@ -79,7 +87,7 @@ app.whenReady().then(async () => {
   // Small screens are common on the PCs this has to run on.
   win.webContents.on('did-finish-load', () => win.webContents.setZoomFactor(Math.min(1, width / 1180)));
   await win.loadFile(path.join(__dirname, 'ui', 'index.html'));
-  engine.loadParts().then(tick, () => {});
+  engine.loadParts().then(() => { engine.memtest(stick); if (fs.existsSync(path.join(dir, 'tests.json'))) saveReport(false); tick(); }, () => {});
   setInterval(tick, 1000);
   if (fs.existsSync(path.join(stick, 'pm-selftest'))) require('./usb-selftest')({ app, win, engine, linux, dir, saveReport, sh });
 });

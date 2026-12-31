@@ -3,12 +3,21 @@
 const fs = require('fs');
 const path = require('path');
 const d = require('./diagnose');
+const memory = require('./memtest');
 const { explain } = require('./explain');
 
-const TITLES = { crashes: 'Crash history', cpu: 'CPU', ram: 'RAM', gpu: 'GPU', vram: 'Video memory', files: 'File system', cooling: 'Cooling and fans',
+const TITLES = { crashes: 'Crash history', boot: 'Windows startup', memtest: 'Memory, Memtest86+', cpu: 'CPU', ram: 'RAM', gpu: 'GPU', vram: 'Video memory', files: 'File system', cooling: 'Cooling and fans',
   power: 'Power supply', board: 'Motherboard', bios: 'BIOS', battery: 'Battery', network: 'Network', usb: 'USB ports', speakers: 'Speakers',
-  microphone: 'Microphone', display: 'Display', keyboard: 'Keyboard', mouse: 'Mouse' };
-const HANDS = ['usb', 'speakers', 'microphone', 'display', 'keyboard', 'mouse'];
+  microphone: 'Microphone', display: 'Display', keyboard: 'Keyboard', mouse: 'Mouse', webcam: 'Webcam', touch: 'Touchscreen' };
+const HANDS = ['usb', 'speakers', 'microphone', 'display', 'keyboard', 'mouse', 'webcam', 'touch'];
+// The tests that bear on each kind of trouble. 'drive' stands for every internal drive.
+const PROBLEMS = {
+  Crashes: ['crashes', 'boot', 'cpu', 'ram', 'drive', 'cooling', 'board', 'bios'],
+  Freezes: ['crashes', 'drive', 'cpu', 'ram', 'cooling', 'power', 'board'],
+  'Won\u2019t start': ['crashes', 'boot', 'drive', 'ram', 'board', 'bios'],
+  Slow: ['drive', 'cpu', 'ram', 'cooling', 'bios', 'battery'],
+  'Games or graphics': ['crashes', 'gpu', 'vram', 'cooling', 'power', 'ram'],
+};
 // Seconds of load: [quick, full].
 const SECONDS = { cpu: [60, 900], gpu: [45, 900], vram: [30, 360], cooling: [90, 600], power: [90, 600] };
 const LOADS = { cpu: ['cpu'], gpu: ['gpu'], vram: ['gpu'], cooling: ['cpu', 'gpu'], power: ['cpu', 'gpu'] };
@@ -16,12 +25,12 @@ const TEMP = { cpu: 'cpuTemp', gpu: 'gpuTemp' };
 
 const read = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } };
 
-function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.now, usb = false }) {
+function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.now, usb = false, watch = null }) {
   const file = path.join(dir, 'tests.json');
   const saved = read(file, {});
-  const store = { results: saved.results || {}, sticks: saved.sticks || {}, known: saved.known || {}, fans: saved.fans || {}, parts: saved.parts || null, history: saved.history || null, dumps: saved.dumps || [], running: saved.running || null };
+  const store = { results: saved.results || {}, sticks: saved.sticks || {}, known: saved.known || {}, fans: saved.fans || {}, parts: saved.parts || null, history: saved.history || null, dumps: saved.dumps || [], running: saved.running || null, seen: saved.seen || [] };
   // What the window says is there; assumed present until it says otherwise.
-  let present = { speakers: true, microphone: true };
+  let present = { speakers: true, microphone: true, webcam: false, touch: false };
   let rev = 0, run = null, values = null, seen = now();
 
   const save = () => {
@@ -30,7 +39,13 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
     fs.writeFileSync(`${file}.new`, JSON.stringify(store));
     fs.renameSync(`${file}.new`, file);
   };
-  const put = (id, r, mode) => { store.results[id] = { ...r, at: now(), mode }; save(); };
+  // What the last judged run said is kept, so a repair can be seen to have worked (or not).
+  const put = (id, r, mode) => {
+    const old = store.results[id];
+    const was = old && old.status !== 'none' && old.status !== r.status ? old.status : old?.status === r.status ? old.was : old?.was;
+    store.results[id] = { ...r, at: now(), mode, ...(was && was !== r.status ? { was } : {}) };
+    save();
+  };
 
   // Something was left running: either the PC went down during it, or only the app did.
   if (store.running) {
@@ -42,10 +57,11 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
 
   const drives = () => d.list(store.parts?.drives).filter((x) => x.bus !== 'USB');
   const title = (id) => (id.startsWith('drive:') ? `Drive ${id.slice(6)}` : usb && id === 'crashes' ? 'Blue screen files' : TITLES[id]);
-  const known = (id) => (!!TITLES[id] && !(usb && id === 'files')) || drives().some((x) => `drive:${x.id}` === id);
+  const known = (id) => (!!TITLES[id] && id !== 'memtest' && !(usb && id === 'files') && !(!usb && id === 'boot')) || drives().some((x) => `drive:${x.id}` === id);
   const needsAdmin = (id, mode) => id.startsWith('drive:') || id === 'files' || id === 'crashes';
-  const plan = (mode) => ['crashes', 'board', 'bios', ...drives().map((x) => `drive:${x.id}`), 'network', ...(store.parts?.battery ? ['battery'] : []),
+  const plan = (mode) => ['crashes', ...(usb ? ['boot'] : []), 'board', 'bios', ...drives().map((x) => `drive:${x.id}`), 'network', ...(store.parts?.battery ? ['battery'] : []),
     'cpu', 'ram', 'gpu', 'vram', ...(mode === 'full' ? [...(usb ? [] : ['files']), 'cooling', 'power'] : [])];
+  const problem = (name) => plan('full').filter((id) => PROBLEMS[name]?.includes(id.split(':')[0]));
 
   // Some boards report no serial, or a row of zeros.
   const usable = (serial) => !!serial && !/^(none|unknown|0+)$/i.test(serial);
@@ -69,6 +85,14 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
     for (const f of fans) {
       const key = `${f.device} \u00b7 ${f.name}`;
       if (f.value > 0 && !store.fans[key]) { store.fans[key] = { gpu: /gpu|graphics|geforce|radeon|arc /i.test(`${f.group || ''} ${f.device} ${f.name}`) }; save(); }
+    }
+    // The highest of everything while each test runs.
+    if (run?.peaks) {
+      for (const [chip, key] of Object.entries(TEMP)) {
+        const t = v[key];
+        if (t !== null && t !== undefined) run.peaks.temps[chip] = Math.max(run.peaks.temps[chip] ?? 0, Math.round(t));
+      }
+      for (const f of fans) if (f.value > 0) run.peaks.fans[f.name] = Math.max(run.peaks.fans[f.name] ?? 0, Math.round(f.value));
     }
     if (!run?.load) return;
     rev++;
@@ -193,15 +217,22 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
       store.history = JSON.parse(await ask(d.HISTORY));
       if (usb) {
         store.dumps = d.list(store.history.dumps);
-        return d.dumpFiles(store.history);
+        // Windows' own event log says more than the dump files alone.
+        if (!store.history.events) return d.dumpFiles(store.history);
+        const r = d.crashes(store.history, store.dumps);
+        return r.status === 'pass' ? d.result('pass', 'Nothing logged in Windows in 30 days') : r;
       }
       if (run.admin) await runnerFor();
       if (run.admin) store.dumps = (await command('dumps')).dumps;
       return d.crashes(store.history, store.dumps);
     }
     if (id === 'board') return d.board(store.parts, store.history || JSON.parse(await ask(d.HISTORY)));
-    if (id === 'bios') return d.bios(store.parts);
-    if (id === 'battery') return d.battery(JSON.parse(await ask(d.BATTERY)));
+    if (id === 'bios') return setup();
+    if (id === 'boot') { store.history ||= JSON.parse(await ask(d.HISTORY)); return d.startup(store.history); }
+    if (id === 'battery') {
+      const found = JSON.parse(await ask(d.BATTERY)), r = d.battery(found);
+      return found.charger === undefined || found.charger === null ? r : { ...r, detail: `${r.detail} \u00b7 ${found.charger ? 'charger connected' : 'no charger detected'}` };
+    }
     if (id === 'network') {
       const found = JSON.parse(await ask(d.NETWORK));
       // The stick joins no network, so it can only say which adapters are there.
@@ -225,8 +256,48 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
     const sofar = d.drive(info, health, null);
     // A drive that already reports trouble is not worked any harder: back it up first.
     if (mode !== 'full' || sofar.status === 'fail') return sofar;
+    if (usb && info.type !== 'Disc') {
+      const own = (await command(`selftest ${info.id}`)).passed;
+      if (own === false) return d.drive(info, { ...health, selftest: false }, null);
+    }
     return d.drive(info, health, await command(`read ${info.id} 0`));
   }
+
+  // How the PC is set up, and whether its clock can be believed.
+  function setup() {
+    const r = d.bios(store.parts);
+    const extra = [d.list(store.parts?.screens).length && `screen on ${d.list(store.parts.screens).join(', ')}`,
+      d.list(store.parts?.links).length && `graphics link ${d.list(store.parts.links).join(', ')}`].filter(Boolean);
+    const behind = usb && store.history?.newest && now() < store.history.newest - 2 * 86400000;
+    const detail = [r.detail, ...extra].filter(Boolean).join(' \u00b7 ');
+    return behind ? d.result('suspect', `The PC\u2019s clock is behind what Windows last recorded \u00b7 ${detail}`, 'Set the clock in the BIOS; if it drifts again, replace the motherboard battery') : { ...r, detail };
+  }
+
+  // The hardware itself complaining during a test turns a pass or an unknown into a suspect.
+  function withFaults(r, found) {
+    const said = found.map((f) => `${f.what}${f.count > 1 ? ` (${f.count} times)` : ''}`).join(', ');
+    const facts = [...(r.facts || []), ...found.map((f) => `Logged: ${f.line}`)];
+    if (r.status === 'fail') return { ...r, facts };
+    return { ...r, facts, status: 'suspect', detail: `${said} during this test \u00b7 ${r.detail}`, next: r.next || 'Run it again; if the error returns, have that part checked' };
+  }
+
+  // Memtest86+ runs outside this system; its reports are read from the stick afterwards.
+  function memtest(folder) {
+    if (!store.parts) return;
+    for (const report of memory.reports(folder, { board: store.parts.board, serial: store.parts.boardSerial })) {
+      const key = `${report.file} ${report.date} ${report.passes} ${report.errors}`;
+      if (store.seen.includes(key)) continue;
+      store.seen.push(key);
+      const r = memory.judge(report);
+      put('memtest', r, 'full');
+      const sticks = d.list(store.parts.sticks);
+      if (sticks.length === 1 && usable(sticks[0].serial) && r.status === 'fail') {
+        store.sticks[sticks[0].serial] = { slot: sticks[0].slot, part: sticks[0].part, status: 'fail', detail: r.detail, mode: 'full', at: now() };
+        save();
+      }
+    }
+  }
+  const note = (id, status, detail, next = '') => put(id, d.result(status, detail, next), 'full');
 
   async function start(ids, mode, allowNoTemp) {
     if (run) throw new Error('A test is already running');
@@ -235,6 +306,7 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
     try {
       await loadParts();
       const queue = ids || plan(mode);
+      if (usb && queue.includes('crashes')) store.history = null;
       if (!queue.every(known) || queue.some((id) => HANDS.includes(id))) throw new Error('Unknown test');
       Object.assign(run, { queue, total: queue.length, admin: queue.some(needsAdmin) });
       for (const id of queue) {
@@ -243,9 +315,16 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
         store.running = { id, since: now() };
         save();
         let r;
+        run.peaks = { temps: {}, fans: {} };
+        const logged = watch?.();
         try { r = await step(id, mode, allowNoTemp); } catch (e) { r = run.stop ? d.result('none', 'Stopped') : d.result('none', e.message); }
+        const found = logged ? await logged().catch(() => []) : [];
         if (run.stop) r = d.result('none', 'Stopped');
         else if (run.refused && needsAdmin(id) && r.status === 'pass' && id !== 'crashes') r = d.result('none', 'Needs admin');
+        if (found.length) r = withFaults(r, found);
+        const peaks = run.peaks;
+        run.peaks = null;
+        if (LOADS[id] || id === 'ram' || id.startsWith('drive:')) r = { ...r, peaks };
         store.running = null;
         put(id, r, mode);
         run.done++;
@@ -267,7 +346,7 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
   }
 
   function devices(found) {
-    present = { speakers: found?.speakers !== false, microphone: found?.microphone !== false };
+    present = { speakers: found?.speakers !== false, microphone: found?.microphone !== false, webcam: !!found?.webcam, touch: !!found?.touch };
     rev++;
   }
 
@@ -277,7 +356,7 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
     put(id, d.result(status, String(detail || '').slice(0, 200), status === 'fail' ? 'Try another cable or port, then contact the warranty' : ''), 'full');
   }
 
-  const guess = (id, mode) => (SECONDS[id] ? SECONDS[id][mode === 'full' ? 1 : 0] : id === 'ram' ? (mode === 'full' ? 600 : 30) : id.startsWith('drive:') && mode === 'full' ? (drives().find((x) => `drive:${x.id}` === id)?.size || 0) / 1.5e9 : id === 'files' ? 360 : 10);
+  const guess = (id, mode) => (SECONDS[id] ? SECONDS[id][mode === 'full' ? 1 : 0] : id === 'ram' ? (mode === 'full' ? (usb ? 900 : 600) : 30) : id.startsWith('drive:') && mode === 'full' ? (drives().find((x) => `drive:${x.id}` === id)?.size || 0) / 1.5e9 : id === 'files' ? 360 : 10);
   const total = (mode) => Math.round(plan(mode).reduce((n, id) => n + guess(id, mode), 0));
 
   // The time still to come: what is left of this test, then a guess for each one waiting.
@@ -291,10 +370,10 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
   // Nothing is listed that this PC does not have.
   const fitted_ = (id) => (usb && id === 'files' ? false : id === 'battery' ? !store.parts || !!store.parts.battery : present[id] !== false);
   const view = () => {
-    const components = [...['crashes', 'cpu', 'ram', 'gpu', 'vram'], ...drives().map((x) => `drive:${x.id}`), 'files', 'cooling', 'power', 'board', 'bios', 'battery', 'network', ...HANDS].filter(fitted_).map((id) => {
+    const components = [...['crashes', ...(usb ? ['boot', 'memtest'] : []), 'cpu', 'ram', 'gpu', 'vram'], ...drives().map((x) => `drive:${x.id}`), 'files', 'cooling', 'power', 'board', 'bios', 'battery', 'network', ...HANDS].filter(fitted_).map((id) => {
       const timed = !!(SECONDS[id] || id === 'ram' || id.startsWith('drive:'));
       const times = timed ? [guess(id, 'quick'), guess(id, 'full')] : null;
-      return { id, title: title(id), hands: HANDS.includes(id), timed, times, group: HANDS.includes(id) ? 'Hands-on' : id === 'crashes' ? 'History' : 'Hardware' };
+      return { id, title: title(id), hands: HANDS.includes(id), timed, times, outside: id === 'memtest', group: HANDS.includes(id) ? 'Hands-on' : id === 'crashes' || id === 'boot' ? 'History' : 'Hardware' };
     });
     const fitted = d.list(store.parts?.sticks).map((s) => s.serial);
     const explained = Object.fromEntries(components.map((c) => [c.id, explain(c.id, store, c.title)]).filter(([, x]) => x));
@@ -302,6 +381,7 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
       rev, parts: store.parts, results: store.results, sticks: store.sticks, components, explained,
       verdict: d.verdict(components, store.results), guide: d.stickGuide(store.known, store.sticks, fitted, store.results),
       totals: { quick: total('quick'), full: total('full') },
+      problems: usb ? Object.fromEntries(Object.keys(PROBLEMS).map((name) => [name, problem(name)])) : null,
       running: run ? { id: run.id, title: run.id ? title(run.id) : 'Reading parts', share: run.share, step: run.done + 1, steps: run.total, left: run.total ? timeLeft(currentMode) : null, temps: temps() } : null,
     };
   };
@@ -309,12 +389,13 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
   // Forget what was found, for a fresh start after a repair.
   function clear() {
     if (run) throw new Error('A test is already running');
+    // Memtest86+ reports already read stay read, so clearing does not bring old results back.
     Object.assign(store, { results: {}, sticks: {}, known: {}, fans: {}, history: null, dumps: [] });
     save();
   }
 
   return {
-    view, record, devices, clear, stop, reading, warnings, loadParts, title,
+    view, record, devices, clear, stop, reading, warnings, loadParts, title, memtest, note,
     start: (ids, mode, allowNoTemp) => { currentMode = mode; return start(ids, mode, allowNoTemp); },
     data: () => store,
     busy: () => !!run,

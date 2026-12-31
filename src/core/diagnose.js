@@ -176,23 +176,42 @@ function network(answer) {
   return answer.router ? result('pass', `${detail} \u00b7 router replied`) : result('none', detail);
 }
 
-// What can be said without joining a network.
+// What can be said without joining a network: hearing networks or seeing a cable is not a full test.
 function adapters(answer) {
   const found = list(answer?.adapters);
-  return result('none', found.length ? `Found ${found.map((a) => a.name).join(', ')} \u00b7 connection not tested` : 'No network adapter seen', '');
+  const said = found.map((a) => (a.wifi ? (a.networks === null || a.networks === undefined ? `Wi-Fi ${a.name} found` : `Wi-Fi heard ${count(a.networks, 'network')}`)
+    : a.up ? `Cable detected on ${a.name} ${a.speed}`.trim() : `No cable on ${a.name}`));
+  if (answer?.bluetooth) said.push('Bluetooth found');
+  return result('none', said.length ? said.join(' \u00b7 ') : 'No network adapter seen', '');
+}
+
+// Whether Windows has what it needs to start. Files being there is not proof that it will.
+function startup(w) {
+  if (!w.windows) return w.unread ? result('none', 'A Windows-type drive could not be opened') : result('none', w.locked ? 'The Windows drive is locked with BitLocker' : 'No Windows drive found');
+  const facts = [w.loader === false ? 'Windows boot manager is missing' : null, w.system === false ? 'winload.efi is missing' : null].filter(Boolean);
+  const low = w.free !== null && w.free !== undefined && w.free < 2 * 1024 ** 3;
+  const room = w.free !== null && w.free !== undefined ? `${gb(w.free)} free` : null;
+  if (facts.length) return result('suspect', [...facts, room].filter(Boolean).join(' \u00b7 '), 'Run Windows Startup Repair from a Windows USB');
+  if (low) return result('suspect', `The Windows drive is nearly full: ${room}`, 'Free up space on the Windows drive');
+  return result('none', ['Boot files found', room].filter(Boolean).join(' \u00b7 '));
 }
 
 // health is what Windows says of the drive; read is what reading it found (if it was read).
 function drive(info, health, read) {
   const bad = (info?.health && info.health !== 'Healthy') || (health?.readErrors || 0) + (health?.writeErrors || 0) > 0;
-  const facts = [info?.health, health?.wear !== undefined && health?.wear !== null ? `${health.wear}% worn` : null,
-    health?.hours ? `${health.hours} hours on` : null].filter(Boolean);
+  const facts = [info?.health || health?.health, health?.wear !== undefined && health?.wear !== null ? `${health.wear}% worn` : null,
+    health?.hours ? `${health.hours} hours on` : null, health?.moved ? count(health.moved, 'moved sector') : null,
+    health?.pending ? count(health.pending, 'sector') + ' waiting to be moved' : null].filter(Boolean);
+  const failing = (!info?.health && health?.health === 'Unhealthy') || health?.pending > 0 || health?.selftest === false;
+  if (health?.selftest === false) facts.push('failed its own self-test');
   if (read?.errors) {
     const where = list(read.at).map((n) => `${n} GB`).join(', ');
     return { ...result('fail', [...facts, count(read.errors, 'unreadable area')].join(' \u00b7 '), 'Back up now and replace the drive'), facts: where ? [`Unreadable at ${where} into the drive`] : [] };
   }
-  if (bad) return result('fail', [...facts, 'errors reported by the drive'].join(' \u00b7 '), 'Back up now and replace the drive');
+  if (bad || failing) return result('fail', [...facts, 'errors reported by the drive'].join(' \u00b7 '), 'Back up now and replace the drive');
   if (read?.slow) facts.push(count(read.slow, 'slow area'));
+  // Sectors already moved aside mean the drive has had a fault, even when all of it reads now.
+  if (health?.moved > 0 || health?.wear >= 100) return result('suspect', [...facts, read && read.read >= read.total ? 'every block read' : null].filter(Boolean).join(' \u00b7 '), 'Back up, and plan to replace the drive');
   if (read && read.read >= read.total) return result('pass', [...facts, 'every block read'].join(' \u00b7 '), read.slow > 20 ? 'Back up, and test again in a week' : '');
   return result('none', [...facts, read ? `${gb(read.read)} of ${gb(read.total)} read` : 'not read through'].join(' \u00b7 '));
 }
@@ -221,25 +240,27 @@ function ram(answer) {
 
 // One answer out of all the results: what is most likely at fault and what to do first.
 // A part that failed its own test counts for more than what the crash log suggests.
-const ORDER = ['drive', 'ram', 'cpu', 'vram', 'gpu', 'cooling', 'power', 'files', 'board', 'battery', 'network'];
+const ORDER = ['drive', 'memtest', 'ram', 'cpu', 'vram', 'gpu', 'cooling', 'power', 'files', 'boot', 'board', 'bios', 'battery', 'network'];
 function verdict(components, results) {
-  const tally = { pass: 0, fail: 0, none: 0 };
+  const tally = { pass: 0, fail: 0, suspect: 0, none: 0 };
   for (const c of components) tally[results[c.id]?.status || 'none']++;
   if (!components.some((c) => results[c.id])) return null;
   const rank = (c) => { const i = ORDER.indexOf(c.id.split(':')[0]); return i < 0 ? ORDER.length : i; };
   const failed = components.filter((c) => results[c.id]?.status === 'fail');
   const own = failed.filter((c) => c.id !== 'crashes').sort((a, b) => rank(a) - rank(b));
   const log = failed.find((c) => c.id === 'crashes');
-  const first = own[0] || log;
+  // Proof comes before signs.
+  const signs = components.filter((c) => results[c.id]?.status === 'suspect').sort((a, b) => rank(a) - rank(b));
+  const first = own[0] || log || signs[0];
   if (!first) return { ...tally, part: null, next: tally.none ? 'Run a full check' : '' };
   return { ...tally, id: first.id, part: first.id === 'crashes' ? results.crashes.part || 'Unknown' : first.title, next: results[first.id].next,
-    also: own.slice(1).map((c) => c.title), suspected: first.id === 'crashes' };
+    also: [...own, ...signs].filter((c) => c.id !== first.id).map((c) => c.title), suspected: first.id === 'crashes' || results[first.id].status === 'suspect' };
 }
 
 // Which stick to try by itself next, once there is a reason to suspect the memory.
 function stickGuide(known, alone, fitted, results) {
   const serials = Object.keys(known);
-  const suspect = results.ram?.status === 'fail' || results.crashes?.part === 'RAM' || Object.keys(alone).length > 0;
+  const suspect = results.ram?.status === 'fail' || results.memtest?.status === 'fail' || results.crashes?.part === 'RAM' || Object.keys(alone).length > 0;
   if (serials.length < 2 || !suspect) return null;
   const sticks = serials.map((serial) => ({ serial, ...known[serial], fitted: fitted.includes(serial), alone: alone[serial] || null }));
   const single = fitted.length === 1 ? sticks.find((s) => s.serial === fitted[0]) : null;
@@ -253,4 +274,4 @@ function stickGuide(known, alone, fitted, results) {
   return { sticks, faulty, step };
 }
 
-module.exports = { verdict, stickGuide, dumpFiles, PARTS, HISTORY, NETWORK, BATTERY, USB, STOPS, stop, list, result, count, gb, crashList, powerOffs, crashes, board, bios, battery, network, adapters, drive, files, cpu, ram };
+module.exports = { startup, verdict, stickGuide, dumpFiles, PARTS, HISTORY, NETWORK, BATTERY, USB, STOPS, stop, list, result, count, gb, crashList, powerOffs, crashes, board, bios, battery, network, adapters, drive, files, cpu, ram };
