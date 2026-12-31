@@ -176,6 +176,12 @@ function network(answer) {
   return answer.router ? result('pass', `${detail} \u00b7 router replied`) : result('none', detail);
 }
 
+// What can be said without joining a network.
+function adapters(answer) {
+  const found = list(answer?.adapters);
+  return result('none', found.length ? `Found ${found.map((a) => a.name).join(', ')} \u00b7 connection not tested` : 'No network adapter seen', '');
+}
+
 // health is what Windows says of the drive; read is what reading it found (if it was read).
 function drive(info, health, read) {
   const bad = (info?.health && info.health !== 'Healthy') || (health?.readErrors || 0) + (health?.writeErrors || 0) > 0;
@@ -247,4 +253,4 @@ function stickGuide(known, alone, fitted, results) {
   return { sticks, faulty, step };
 }
 
-module.exports = { verdict, stickGuide, dumpFiles, PARTS, HISTORY, NETWORK, BATTERY, USB, STOPS, stop, list, result, count, gb, crashList, powerOffs, crashes, board, bios, battery, network, drive, files, cpu, ram };
+module.exports = { verdict, stickGuide, dumpFiles, PARTS, HISTORY, NETWORK, BATTERY, USB, STOPS, stop, list, result, count, gb, crashList, powerOffs, crashes, board, bios, battery, network, adapters, drive, files, cpu, ram };

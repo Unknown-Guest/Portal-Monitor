@@ -70,3 +70,8 @@ mcopy -o -i memtest.img@@1M grub.cfg ::/boot/grub/grub.cfg
 ( sleep 90; printf 'screendump memtest.ppm\nquit\n' ) | timeout 150 bash -c "$(declare -f machine); ovmf=$ovmf; machine OVMF_CODE_4M.fd OVMF_VARS_4M.fd memtest.img -monitor stdio" >/dev/null || true
 sudo chmod a+r memtest.ppm && python3 -c 'from PIL import Image; Image.open("memtest.ppm").save("memtest.png")'
 rm -f stick.img memtest.img windows.img part.ntfs vars.fd
+
+# Small copies of the screens in the log, where they can be read without downloading anything.
+for shot in screen memtest; do
+  python3 -c 'import base64,io,sys; from PIL import Image; i=Image.open(sys.argv[1]).convert("RGB"); i.thumbnail((1000,700)); b=io.BytesIO(); i.save(b,"JPEG",quality=60); print("SHOT", sys.argv[2], base64.b64encode(b.getvalue()).decode())' "$shot.png" "$shot" || true
+done

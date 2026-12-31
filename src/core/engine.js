@@ -202,7 +202,11 @@ function createEngine({ dir, openRunner, ask, gpu, limits, bootTime, now = Date.
     if (id === 'board') return d.board(store.parts, store.history || JSON.parse(await ask(d.HISTORY)));
     if (id === 'bios') return d.bios(store.parts);
     if (id === 'battery') return d.battery(JSON.parse(await ask(d.BATTERY)));
-    if (id === 'network') return d.network(JSON.parse(await ask(d.NETWORK)));
+    if (id === 'network') {
+      const found = JSON.parse(await ask(d.NETWORK));
+      // The stick joins no network, so it can only say which adapters are there.
+      return usb ? d.adapters(found) : d.network(found);
+    }
     if (id === 'ram') {
       const r = d.ram(await command(mode === 'full' ? (usb ? 'ram 0 4' : 'ram 0 2') : 'ram 2048 1'));
       // With one stick fitted, the result belongs to that stick.
