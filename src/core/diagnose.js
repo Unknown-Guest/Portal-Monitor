@@ -133,7 +133,7 @@ function crashes(history, dumps) {
 
 // From the USB there is no event log: only the dump files on the Windows drive.
 function dumpFiles(answer) {
-  if (!answer.windows) return result('none', answer.locked ? 'The Windows drive is locked with BitLocker' : 'No Windows drive could be read');
+  if (!answer.windows) return result('none', answer.locked ? 'The Windows drive is locked with BitLocker' : answer.unread ? 'A Windows-type drive could not be opened' : 'No Windows drive could be read');
   const found = crashList(null, answer.dumps);
   if (!found.length) return result('none', 'No blue screen files found');
   const names = [...new Set(found.map((c) => c.name))];

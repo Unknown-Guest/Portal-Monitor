@@ -190,11 +190,15 @@ function createLinux({ root = '/', run = exec, launch = tool, wait = (ms) => new
     try { const found = fs.readdirSync(at_).find((n) => n.toLowerCase() === name.toLowerCase()); return found ? path.join(at_, found) : null; } catch { return null; }
   }, folder);
 
-  async function mounted(mountAt, volume, type, use) {
+  // Kernels differ in which NTFS driver they carry, so each is tried in turn, always read-only.
+  async function mounted(mountAt, volume, types, use) {
     fs.mkdirSync(mountAt, { recursive: true });
-    if (!(await run('mount', ['-t', type, '-o', 'ro,noexec,nosuid,nodev', volume.path, mountAt])).ok) return false;
-    try { await use(); } finally { await run('umount', [mountAt]); }
-    return true;
+    for (const type of types) {
+      if (!(await run('mount', ['-t', type, '-o', 'ro,noexec,nosuid,nodev', volume.path, mountAt])).ok) continue;
+      try { await use(); } finally { await run('umount', [mountAt]); }
+      return true;
+    }
+    return false;
   }
 
   // Windows drives are mounted read-only, just long enough to read.
@@ -204,11 +208,11 @@ function createLinux({ root = '/', run = exec, launch = tool, wait = (ms) => new
     for (const volume of volumes) {
       if (/bitlocker/i.test(volume.fstype || '')) { answer.locked++; continue; }
       if (volume.fstype === 'vfat') {
-        await mounted(mountAt, volume, 'vfat', async () => { if (inside(mountAt, 'EFI', 'Microsoft', 'Boot', 'bootmgfw.efi')) answer.loader = true; else answer.loader ||= false; });
+        await mounted(mountAt, volume, ['vfat'], async () => { if (inside(mountAt, 'EFI', 'Microsoft', 'Boot', 'bootmgfw.efi')) answer.loader = true; else answer.loader ||= false; });
         continue;
       }
       if (volume.fstype !== 'ntfs') continue;
-      const opened = await mounted(mountAt, volume, 'ntfs3', async () => {
+      const opened = await mounted(mountAt, volume, ['ntfs3', 'ntfs', 'ntfs-3g'], async () => {
         if (!inside(mountAt, 'Windows')) return;
         const system = inside(mountAt, 'Windows', 'System32');
         answer.windows++;

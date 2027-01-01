@@ -7,6 +7,9 @@ module.exports = async ({ app, win, engine, linux, dir, saveReport, sh }) => {
   const say = (line) => { try { fs.appendFileSync('/dev/ttyS0', `PMTEST ${line}\n`); } catch { console.log(line); } };
   try {
     say('started');
+    // What a failed check most often turns out to hinge on.
+    say(`kernel ${require('os').release()}`);
+    say(`volumes ${require('child_process').execFileSync('lsblk', ['-n', '-o', 'NAME,TYPE,FSTYPE,TRAN']).toString().replace(/\s*\n\s*/g, ' | ')}`);
     await engine.loadParts();
     say(`parts ${JSON.stringify(engine.data().parts)}`);
     const drive = engine.view().components.find((c) => c.id.startsWith('drive:'));

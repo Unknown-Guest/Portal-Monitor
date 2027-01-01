@@ -40,6 +40,7 @@ iproute2
 iw
 procps
 libevtx-utils
+ntfs-3g
 shim-signed
 grub-efi-amd64-signed
 firmware-linux-free

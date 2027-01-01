@@ -69,3 +69,15 @@ test('blue screen files are judged on their own', () => {
   assert.equal(r.part, 'RAM');
   assert.equal(d.dumpFiles({ windows: 1, dumps: [] }).status, 'none');
 });
+
+test('the Windows drive is read with whichever NTFS driver the kernel has', async () => {
+  const tried = [];
+  const linux = createLinux({ root: fs.mkdtempSync(path.join(os.tmpdir(), 'linux-')), run: async (cmd, args) => {
+    if (cmd === 'lsblk') return { ok: true, out: JSON.stringify({ blockdevices: [{ type: 'disk', tran: 'nvme', children: [{ path: '/dev/x', fstype: 'ntfs' }] }] }) };
+    if (cmd === 'mount') { tried.push([args[1], args[3].split(',')[0]]); return { ok: args[1] === 'ntfs', out: '' }; }
+    return { ok: true, out: '' };
+  } });
+  const answer = await linux.windows(fs.mkdtempSync(path.join(os.tmpdir(), 'mount-')));
+  assert.deepEqual(tried, [['ntfs3', 'ro'], ['ntfs', 'ro']]);
+  assert.equal(answer.unread, 0);
+});
